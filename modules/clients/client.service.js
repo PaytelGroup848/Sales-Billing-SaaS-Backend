@@ -1,0 +1,179 @@
+const Client = require('./client.model');
+const User = require('../users/user.model');
+const Bill = require('../bills/bill.model');
+const { ROLES } = require('../../constants/roles');
+
+const createClient = async (clientData, userId) => {
+  const duplicates = await findDuplicateFields(clientData);
+  if (duplicates.length) {
+    throw new Error(duplicateMessage(duplicates));
+  }
+
+  const client = new Client({
+    ...clientData,
+    createdBy: userId,
+  });
+  await client.save();
+  return client;
+};
+
+
+const DUPLICATE_FIELDS = {
+  phone: "Phone number",
+  email: "Email",
+  gstNumber: "GST number",
+};
+
+const escapeRegex = (value) =>
+  String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+
+const normalizeValue = (field, value) => {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) return "";
+  if (field === "email") return trimmed.toLowerCase();
+  if (field === "gstNumber") return trimmed.toUpperCase();
+  return trimmed;
+};
+
+const duplicateMessage = (fields) =>
+  `${fields.map((field) => DUPLICATE_FIELDS[field]).join(", ")} already exists`;
+
+/**
+ * Diye gaye phone/email/gstNumber me se kaun kaun already DB me hai.
+ * `excludeId` edit ke case me khud ko ignore karne ke liye.
+ */
+const findDuplicateFields = async (data = {}, excludeId = null) => {
+  const conditions = Object.keys(DUPLICATE_FIELDS)
+    .map((field) => ({
+      field,
+      value: normalizeValue(field, data[field]),
+    }))
+    .filter(({ value }) => value);
+
+  if (!conditions.length) return [];
+
+  const query = {
+    $or: conditions.map(({ field, value }) => ({
+      [field]: { $regex: `^${escapeRegex(value)}$`, $options: "i" },
+    })),
+  };
+
+  if (excludeId) {
+    query._id = { $ne: excludeId };
+  }
+
+  const matches = await Client.find(query)
+    .select("phone email gstNumber")
+    .lean();
+
+  return conditions
+    .filter(({ field, value }) =>
+      matches.some((match) => normalizeValue(field, match[field]) === value),
+    )
+    .map(({ field }) => field);
+};
+
+const getClients = async (query, user) => {
+  const { page = 1, limit = 10, search, salesPerson, allClients } = query;
+
+  const filter = {
+    email: { $exists: true, $nin: ["", null] },
+  };
+
+  /* allClients=true par sabhi clients sabko dikhte hain (bill create ke waqt) */
+  const includeAllClients = String(allClients) === "true";
+
+  if (!includeAllClients) {
+    if (user.role === ROLES.SALES) {
+      filter.createdBy = user.id;
+    } else if (salesPerson) {
+      filter.createdBy = salesPerson;
+    }
+  }
+
+  if (search) {
+    filter.$or = [
+      { companyName: { $regex: search, $options: "i" } },
+      { phone: { $regex: search, $options: "i" } },
+      { email: { $regex: search, $options: "i" } },
+      { representativeName: { $regex: search, $options: "i" } },
+    ];
+  }
+
+  const total = await Client.countDocuments(filter);
+
+  const clients = await Client.find(filter)
+    .populate("createdBy", "name email")
+    .sort({ createdAt: -1 })
+    .limit(limit * 1)
+    .skip((page - 1) * limit);
+
+  const salesPersons = await User.find({ role: ROLES.SALES }, "name email");
+
+  const clientIds = clients.map((c) => c._id);
+
+  const billCounts = await Bill.aggregate([
+    { $match: { client: { $in: clientIds } } },
+    { $group: { _id: "$client", count: { $sum: 1 } } },
+  ]);
+
+  const billCountMap = {};
+
+  billCounts.forEach((bc) => {
+    billCountMap[bc._id.toString()] = bc.count;
+  });
+
+  const clientsWithBillCount = clients.map((client) => ({
+    ...client.toObject(),
+    billCount: billCountMap[client._id.toString()] || 0,
+    salesRepName: client.createdBy?.name || client.salesRepName || "N/A",
+  }));
+
+  return {
+    clients: clientsWithBillCount,
+    total,
+    page: parseInt(page),
+    totalPages: Math.ceil(total / limit),
+    salesPersons,
+  };
+};
+
+const getClientById = async (id) => {
+  const client = await Client.findById(id).populate('createdBy', 'name email');
+  if (!client) {
+    throw new Error('Client not found');
+  }
+  return client;
+};
+
+const updateClient = async (id, updateData, user) => {
+  const client = await Client.findById(id);
+  if (!client) {
+    throw new Error('Client not found');
+  }
+
+  if (user.role === ROLES.SALES && client.createdBy.toString() !== user.id) {
+    throw new Error('Not authorized to update this client');
+  }
+
+  const duplicates = await findDuplicateFields(updateData, id);
+  if (duplicates.length) {
+    throw new Error(duplicateMessage(duplicates));
+  }
+
+  const updatedClient = await Client.findByIdAndUpdate(id, updateData, { new: true }).populate('createdBy', 'name email');
+  return updatedClient;
+};
+
+const deleteClient = async (id) => {
+  const client = await Client.findById(id);
+  if (!client) {
+    throw new Error('Client not found');
+  }
+
+  await Client.findByIdAndDelete(id);
+  return { message: 'Client deleted successfully' };
+};
+
+module.exports = { createClient, getClients, getClientById, updateClient, deleteClient, findDuplicateFields, DUPLICATE_FIELDS };
