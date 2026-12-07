@@ -162,7 +162,10 @@ const updateClient = async (id, updateData, user) => {
     throw new Error(duplicateMessage(duplicates));
   }
 
-  const updatedClient = await Client.findByIdAndUpdate(id, updateData, { new: true }).populate('createdBy', 'name email');
+  const updatedClient = await Client.findByIdAndUpdate(id, updateData, {
+    new: true,
+    runValidators: true,
+  }).populate('createdBy', 'name email');
   return updatedClient;
 };
 

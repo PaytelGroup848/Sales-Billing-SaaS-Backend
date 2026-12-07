@@ -20,7 +20,6 @@ const getClients = async (req, res) => {
   }
 };
 
-/* Field-level validation ke liye: kaun kaun se field already DB me hain */
 const checkClientDuplicate = async (req, res) => {
   try {
     const { phone, email, gstNumber, excludeId } = req.query;

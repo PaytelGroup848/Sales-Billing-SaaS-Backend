@@ -1,11 +1,56 @@
 const mongoose = require("mongoose");
 
+// Frozen company + bank details captured at bill creation time. Keeps old
+// invoices linked to the exact company/bank used, even if the defaults are
+// changed or the company/bank is later edited or deleted.
+const snapshotCompanySchema = new mongoose.Schema(
+  {
+    companyId: { type: mongoose.Schema.Types.ObjectId, ref: "Company" },
+    name: String,
+    logo: String,
+    signature: String,
+    address: String,
+    gstin: String,
+    cin: String,
+    pan: String,
+    mobile: String,
+    email: String,
+    website: String,
+    state: String,
+    stateCode: String,
+    msmeNumber: String,
+    termsAndConditions: String,
+  },
+  { _id: false },
+);
+
+const snapshotBankSchema = new mongoose.Schema(
+  {
+    bankId: { type: mongoose.Schema.Types.ObjectId, ref: "Bank" },
+    bankName: String,
+    under: String,
+    accountHolderName: String,
+    accountNumber: String,
+    ifscCode: String,
+    swiftCode: String,
+    branchName: String,
+  },
+  { _id: false },
+);
+
 const billSchema = new mongoose.Schema(
   {
     billNumber: {
       type: String,
       unique: true,
       required: true,
+    },
+    // Proforma Invoice number. Superadmin-created bills are approved right away
+    // but still keep a separate Proforma number so both the Proforma Invoice and
+    // the Tax Invoice can be downloaded for the same bill.
+    proformaNumber: {
+      type: String,
+      default: "",
     },
     client: {
       type: mongoose.Schema.Types.ObjectId,
@@ -114,6 +159,9 @@ const billSchema = new mongoose.Schema(
     lostReason: { type: String, default: '' },
     lostMarkedAt: { type: Date },
     lostMarkedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    // Snapshot of the company + bank selected when the bill was created.
+    companySnapshot: { type: snapshotCompanySchema, default: null },
+    bankSnapshot: { type: snapshotBankSchema, default: null },
   },
   {
     timestamps: true,

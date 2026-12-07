@@ -4,16 +4,28 @@ const { errorResponse, successResponse } = require("../../utils/apiResponse");
 
 const downloadPdf = async (req, res) => {
   try {
-    const { pdfBuffer, bill } = await pdfService.downloadPdf(req.params.billId);
+    // ?type=proforma | ?type=tax picks the document variant (defaults to the
+    // bill status). Used so an approved superadmin bill can also be downloaded
+    // as a Proforma Invoice.
+    const docType = req.query.type;
+    const { pdfBuffer, bill } = await pdfService.downloadPdf(
+      req.params.billId,
+      docType,
+    );
 
     const buffer = Buffer.isBuffer(pdfBuffer)
       ? pdfBuffer
       : Buffer.from(pdfBuffer);
 
+    const fileName =
+      docType === "proforma"
+        ? bill.proformaNumber || bill.billNumber
+        : bill.billNumber;
+
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="${bill.billNumber}.pdf"`,
+      `attachment; filename="${fileName}.pdf"`,
     );
     res.setHeader("Content-Length", buffer.length);
     res.end(buffer);

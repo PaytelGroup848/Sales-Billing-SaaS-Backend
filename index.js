@@ -2,6 +2,7 @@ require("dotenv").config();
 require("express-async-errors");
 const express = require("express");
 const cors = require("cors");
+const path = require("path");
 const connectDB = require("./config/db");
 const { errorHandler } = require("./middleware/error.middleware");
 const User = require("./modules/users/user.model");
@@ -40,6 +41,10 @@ app.use("/api/bills", billRoutes);
 app.use("/api/pdf", pdfRoutes);
 app.use("/api/renewals", renewalRoutes);
 app.use('/api/lost', require('./modules/lost/lost.routes'));
+app.use("/api/company", require("./modules/company/company.routes"));
+
+// Uploaded company assets (logo, signature)
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 app.use(errorHandler);
 

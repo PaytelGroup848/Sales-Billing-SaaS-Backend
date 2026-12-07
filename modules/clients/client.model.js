@@ -9,6 +9,21 @@ const clientSchema = new mongoose.Schema(
     companyName: {
       type: String,
     },
+    partyType: {
+      type: String,
+      enum: ["Customer", "Supplier"],
+      default: "Customer",
+    },
+    openingBalance: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    openingBalanceType: {
+      type: String,
+      enum: ["To Collect", "To Pay"],
+      default: "To Pay",
+    },
     phone: {
       type: String,
       // required: true,

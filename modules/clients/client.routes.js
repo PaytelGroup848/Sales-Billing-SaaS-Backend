@@ -19,7 +19,11 @@ router.get(
   clientController.getClientBillStatus,
 );
 
-router.post("/", authorize(ROLES.SALES), clientController.createClient);
+router.post(
+  "/",
+  authorize(ROLES.SUPERADMIN, ROLES.SALES),
+  clientController.createClient,
+);
 router.get("/", clientController.getClients);
 router.get("/:id", clientController.getClientById);
 router.put("/:id", clientController.updateClient);

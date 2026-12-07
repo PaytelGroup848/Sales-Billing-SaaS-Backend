@@ -6,7 +6,7 @@ const { exportBillsToExcel } = require("../../utils/excelExporter");
 
 const createBill = async (req, res) => {
   try {
-    const bill = await billService.createBill(req.body, req.user.id);
+    const bill = await billService.createBill(req.body, req.user);
     return successResponse(res, bill, "Bill created successfully", 201);
   } catch (error) {
     return errorResponse(res, error.message);

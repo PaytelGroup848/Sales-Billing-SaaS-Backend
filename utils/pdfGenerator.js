@@ -2,7 +2,41 @@ const puppeteer = require("puppeteer");
 const fs = require("fs");
 const path = require("path");
 
-const getLogoBase64 = () => {
+const MIME_BY_EXT = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".svg": "image/svg+xml",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
+
+// Uploaded company assets are stored under backend/uploads and referenced as
+// "/uploads/...". Convert them to a base64 data URI so puppeteer can embed them.
+const fileToDataUri = (storedPath) => {
+  if (!storedPath) return null;
+  if (/^https?:\/\//i.test(storedPath) || storedPath.startsWith("data:")) {
+    return storedPath;
+  }
+  try {
+    const diskPath = path.join(__dirname, "..", storedPath);
+    if (fs.existsSync(diskPath)) {
+      const buffer = fs.readFileSync(diskPath);
+      const mime =
+        MIME_BY_EXT[path.extname(diskPath).toLowerCase()] || "image/png";
+      return `data:${mime};base64,${buffer.toString("base64")}`;
+    }
+    console.warn("Asset file not found at:", diskPath);
+  } catch (error) {
+    console.error("Error reading asset:", error.message);
+  }
+  return null;
+};
+
+const getLogoBase64 = (company) => {
+  const fromCompany = fileToDataUri(company?.logo);
+  if (fromCompany) return fromCompany;
+
   try {
     const logoPath = path.join(__dirname, "../public/Cloudedata.svg");
 
@@ -21,33 +55,6 @@ const getLogoBase64 = () => {
   }
 };
 
-const companyInfo = {
-  companyName: "PayTel Financial Technologies Pvt. Ltd.(Delhi)",
-  addressLine1: "A-212, 1st Floor, Phase-3",
-  addressLine2: "Okhla Industrial Area",
-  cityPincode: "New Delhi-110020",
-  gstin: "07AALCP3083C1ZH",
-  stateName: "Delhi",
-  stateCode: "07",
-  cin: "U74999DL2020PTC367460",
-  email: "customercare@cloudedata.com",
-  website: "www.cloudedata.com",
-  bankAccountHolder: "PAYTEL FINANCIAL TECHNOLOGIES PVT. LTD.",
-  bankName: "Yes Bank Ltd.",
-  bankAccountNumber: "029861900004141",
-  bankBranch: "Okhla Industrial Estate-3",
-  bankIFSC: "YESB0000298",
-  declarationTerms: [
-    "Support Other Than Cloud Services will not be Provided.",
-    "For Software related query, Kindly Contact to the respected Software Company only.",
-    "Governing Law & Jurisdiction.",
-    "This Agreement shall be governed by the laws of India, and any disputes shall fall under the exclusive jurisdiction of the courts at New Delhi.",
-  ],
-  governmentLaw:
-    "Please refer to Page 2 for the Terms & Conditions applicable to this invoice. The attached Terms & Conditions form an integral part of this invoice.",
-  jurisdiction: "DELHI",
-};
-
 // HSN codes per service
 const SERVICE_HSN = {
   ERP_ON_CLOUD: "998315",
@@ -64,19 +71,14 @@ const SERVICE_NAMES = {
 const GST_RATE = 18; // 18% GST
 const CGST_RATE = GST_RATE / 2; // 9%
 const SGST_RATE = GST_RATE / 2; // 9%
-const SELLER_STATE_CODE = "07"; // Delhi (seller state)
+const DEFAULT_SELLER_STATE_CODE = "07"; // fallback (Delhi)
 
-// Tax type based on client's country/state code:
-// - country empty (legacy clients, before country field) -> IGST 18%
-// - empty state code -> no GST
-// - "07"   -> CGST + SGST (intra-state)
-// - others -> IGST (inter-state)
-const getTaxType = (client) => {
+const getTaxType = (client, sellerStateCode = DEFAULT_SELLER_STATE_CODE) => {
   const country = String(client?.country || "").trim();
   const code = String(client?.stateCode || "").trim();
   if (!country) return "igst";
   if (!code) return "none";
-  if (code === SELLER_STATE_CODE) return "cgst_sgst";
+  if (code === String(sellerStateCode || "").trim()) return "cgst_sgst";
   return "igst";
 };
 
@@ -160,94 +162,29 @@ const formatINR = (amount) =>
     maximumFractionDigits: 2,
   }).format(amount);
 
-// ---------- Terms & Conditions (condensed key points) ----------
-const termsAndConditionsPage1 = [
-  {
-    title: "Scope of Services",
-    points: [
-      "Cloudedata shall provide secure, cloud-hosted access to its Accounting ERP solution, including storage and management of the Client's accounting data on its dedicated servers.",
-    ],
-  },
-];
-
-const termsAndConditions = [
-  {
-    title: "Data Responsibility & Security",
-    points: [
-      "Cloudedata takes full responsibility for uptime, access, and safeguarding of the Client's ERP data. In the event of a cyber-attack or malicious intrusion, Cloudedata shall restore the most recent verified backup to resume operations. Cloudedata shall not be liable beyond the point of the last backup.",
-    ],
-  },
-  {
-    title: "Client Conduct & Liability",
-    points: [
-      "The Client agrees to maintain responsible, lawful, and respectful usage of the provided services. The Client shall be solely liable for any misconduct, abuse, or inappropriate behavior—whether verbal, written, or digital—by themselves or their authorized users toward Cloudedata's personnel or systems. Cloudedata reserves the right to suspend or terminate services in such cases.",
-    ],
-  },
-  {
-    title: "Data Access & Client Control",
-    points: [
-      "Cloudedata shall have no right to access, view, or alter any of the Client's data stored on the cloud platform or within the designated folders assigned to the Client. The Client shall have full and independent control over their data, including the ability to copy, paste, and delete any files or folders within their allocated space. Cloudedata does not interfere with or modify client data under any circumstances. Accordingly, the entire responsibility for managing the data, including copying, pasting, editing, or deletion, lies solely with the Client or members of the Client",
-    ],
-  },
-  {
-    title: "Malicious File Policy",
-    points: [
-      "Uploading or executing any malicious, harmful, or unauthorized files is strictly prohibited. If such actions result in data loss, damage, or service interruption, the Client shall be fully liable for the total loss, and Cloudedata may recover the full cost of the damage.",
-    ],
-  },
-  {
-    title: "Backup Policy",
-    points: [
-      "Data is backed up at regular intervals (e.g., daily). In the event of data loss, the latest backup will be restored within 6–24 hours.",
-    ],
-  },
-  {
-    title: "Server Maintenance & Downtime",
-    points: [
-      "Cloudedata reserves the right to initiate emergency server maintenance at any time in case of a critical issue. The Client will be given at least one (1) hour's prior notice.",
-    ],
-  },
-  {
-    title: "Support Availability",
-    points: [
-      "Support is available only during working hours (Monday to Saturday, 10:00 AM – 7:30 PM IST). No after-hours, weekend, or holiday support is provided. All support will be provided strictly on a ticket basis. Tickets will be generated via our official support portal or by sending an email to the designated support email address.",
-    ],
-  },
-  {
-    title: "No Refund Policy",
-    points: [
-      "All fees paid to Cloudedata are non-refundable under any circumstances, including but not limited to cancellation, discontinuation, dissatisfaction, or downtime caused by third-party or client-side issues.",
-    ],
-  },
-  {
-    title: "Fees & Payment",
-    points: [
-      "The Client agrees to pay the billing amount as mentioned in the invoice according to the selected Plan and Billing Period.",
-    ],
-  },
-  {
-    title: "Term, Renewal & Termination",
-    points: [
-      "This Agreement shall be automatically renewed with each service renewal unless either party provides 30 days' written notice. Upon termination, data will be made available for export for 2–3 days.",
-    ],
-  },
-  {
-    title: "Governing Law & Jurisdiction",
-    points: [
-      "This Agreement shall be governed by the laws of India, and any disputes shall fall under the exclusive jurisdiction of the courts at New Delhi.",
-      "By digitally signing this Agreement, the Client confirms having read, understood, and agreed to all the terms and conditions above.",
-    ],
-  },
-];
+// Terms & Conditions are fully dynamic now (stored per company in
+// `company.termsAndConditions`) and rendered on the invoice itself.
 
 // ---------- Generate HTML ----------
-const generateHTML = (bill, client) => {
-  const logoUrl = getLogoBase64();
-  const isPaid = bill.status === "approved";
-  const isProforma = bill.status === "draft";
+const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
+  const co = company || {};
+  const bankInfo = bank || {};
+  const logoUrl = getLogoBase64(co);
+  const signatureUrl = fileToDataUri(co.signature);
+  const jurisdiction = String(co.state || "").toUpperCase();
+  // A caller may request a specific variant ("proforma" | "tax"); otherwise the
+  // document type follows the bill status (draft => Proforma, else Tax Invoice).
+  const isProforma = options.docType
+    ? options.docType === "proforma"
+    : bill.status === "draft";
+  const isPaid = !isProforma && bill.status === "approved";
+  // Show the number that matches the rendered variant.
+  const invoiceNumber = isProforma
+    ? bill.proformaNumber || bill.billNumber || ""
+    : bill.billNumber;
 
   const baseAmount = parseFloat(bill.amount) || 0;
-  const taxType = getTaxType(client);
+  const taxType = getTaxType(client, co.stateCode);
 
   const gstAmount =
     taxType === "none"
@@ -291,19 +228,19 @@ const generateHTML = (bill, client) => {
   let taxRowsHTML = "";
   if (taxType === "igst") {
     taxRowsHTML = makeTaxRow(
-      `IGST Output-${GST_RATE}% (${companyInfo.stateName})`,
+      `IGST Output-${GST_RATE}% (${co.state})`,
       GST_RATE,
       igstAmount,
     );
   } else if (taxType === "cgst_sgst") {
     taxRowsHTML =
       makeTaxRow(
-        `CGST Output-${CGST_RATE}% (${companyInfo.stateName})`,
+        `CGST Output-${CGST_RATE}% (${co.state})`,
         CGST_RATE,
         cgstAmount,
       ) +
       makeTaxRow(
-        `SGST Output-${SGST_RATE}% (${companyInfo.stateName})`,
+        `SGST Output-${SGST_RATE}% (${co.state})`,
         SGST_RATE,
         sgstAmount,
       );
@@ -420,30 +357,9 @@ const generateHTML = (bill, client) => {
     )
     .join("");
 
-  const Page1termsHTML = termsAndConditionsPage1
-    .map(
-      (section) => `
-      <div style="margin-bottom:10px;">
-        <div style="font-size:11px;font-weight:700;color:#1e293b;margin-bottom:5px;text-transform:uppercase;letter-spacing:0.3px;">${section.title}</div>
-        <ul style="margin:0;padding-left:18px;">
-          ${section.points.map((p) => `<li style="font-size:10.5px;color:#334155;line-height:1.6;margin-bottom:3px;">${p}</li>`).join("")}
-        </ul>
-      </div>`,
-    )
-    .join("");
-
-  // Terms HTML
-  const termsHTML = termsAndConditions
-    .map(
-      (section) => `
-      <div style="margin-bottom:10px;">
-        <div style="font-size:11px;font-weight:700;color:#1e293b;margin-bottom:5px;text-transform:uppercase;letter-spacing:0.3px;">${section.title}</div>
-        <ul style="margin:0;padding-left:18px;">
-          ${section.points.map((p) => `<li style="font-size:10.5px;color:#334155;line-height:1.6;margin-bottom:3px;">${p}</li>`).join("")}
-        </ul>
-      </div>`,
-    )
-    .join("");
+  // Dynamic Terms & Conditions (per company). Rendered compactly on the
+  // invoice itself; only very long text spills onto a second page.
+  const termsText = String(co.termsAndConditions || "").trim();
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -463,7 +379,7 @@ const generateHTML = (bill, client) => {
       padding: 5mm 14mm 0mm  14mm;
       position: relative;
       page-break-after: always;
-      overflow: hidden;
+      overflow: visible;
     }
     .page:last-child { page-break-after: avoid; }
 
@@ -822,20 +738,22 @@ const generateHTML = (bill, client) => {
   <div class="top-grid">
     <!-- Left: Company -->
     <div class="cell border-right border-bottom">
-      <div class="company-name-top">${companyInfo.companyName}</div>
-      <div>${companyInfo.addressLine1}, ${companyInfo.addressLine2}</div>
-      <div>${companyInfo.cityPincode}</div>
-      <div>GSTIN: <strong>${companyInfo.gstin}</strong></div>
-      <div>State: ${companyInfo.stateName} | Code: ${companyInfo.stateCode}</div>
-      <div>CIN: ${companyInfo.cin}</div>
-      <div>Email: ${companyInfo.email}</div>
-      <div>Website: ${companyInfo.website}</div>
+      <div class="company-name-top">${co.name || ""}</div>
+      <div>${co.address || ""}</div>
+      ${co.gstin ? `<div>GSTIN: <strong>${co.gstin}</strong></div>` : ""}
+      <div>State: ${co.state || ""} | Code: ${co.stateCode || ""}</div>
+      ${co.cin ? `<div>CIN: ${co.cin}</div>` : ""}
+      ${co.pan ? `<div>PAN: ${co.pan}</div>` : ""}
+      ${co.mobile ? `<div>Mobile: ${co.mobile}</div>` : ""}
+      <div>Email: ${co.email || ""}</div>
+      ${co.website ? `<div>Website: ${co.website}</div>` : ""}
+      ${co.msmeNumber ? `<div>MSME: ${co.msmeNumber}</div>` : ""}
     </div>
     <!-- Right: Invoice meta -->
     <div class="cell border-bottom">
       <div style="margin-bottom:6px;">
         <div class="label-sm">Invoice No.</div>
-        <div class="value-md"> ${isProforma ? "Proforma Invoice" : bill.billNumber}</div>
+        <div class="value-md">${invoiceNumber}</div>
       </div>
       <div style="margin-bottom:6px;">
         <div class="label-sm">Billing Date</div>
@@ -1014,6 +932,9 @@ const generateHTML = (bill, client) => {
 <!-- Bank Details + Signature -->
 
 <!-- Bank Details -->
+${
+  bankInfo.bankName
+    ? `
 <div style="margin-top:8px;border:1px solid #aaa;padding:10px 14px;page-break-inside:avoid;">
   <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;letter-spacing:0.4px;margin-bottom:6px;">
     Company's Bank Details
@@ -1021,58 +942,65 @@ const generateHTML = (bill, client) => {
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 20px;font-size:10.5px;">
     <div style="display:flex;gap:8px;">
       <span style="color:#64748b;font-size:10px;min-width:100px;">Account Holder</span>
-      <span style="font-weight:600;color:#1e293b;">: ${companyInfo.bankAccountHolder}</span>
+      <span style="font-weight:600;color:#1e293b;">: ${bankInfo.accountHolderName || ""}</span>
     </div>
     <div style="display:flex;gap:8px;">
       <span style="color:#64748b;font-size:10px;min-width:100px;">Account No.</span>
-      <span style="font-weight:600;color:#1e293b;">: ${companyInfo.bankAccountNumber}</span>
+      <span style="font-weight:600;color:#1e293b;">: ${bankInfo.accountNumber || ""}</span>
     </div>
     <div style="display:flex;gap:8px;">
       <span style="color:#64748b;font-size:10px;min-width:100px;">Bank Name</span>
-      <span style="font-weight:600;color:#1e293b;">: ${companyInfo.bankName}</span>
+      <span style="font-weight:600;color:#1e293b;">: ${bankInfo.bankName || ""}</span>
     </div>
     <div style="display:flex;gap:8px;">
       <span style="color:#64748b;font-size:10px;min-width:100px;">Branch</span>
-      <span style="font-weight:600;color:#1e293b;">: ${companyInfo.bankBranch}</span>
+      <span style="font-weight:600;color:#1e293b;">: ${bankInfo.branchName || "-"}</span>
     </div>
     <div style="display:flex;gap:8px;">
       <span style="color:#64748b;font-size:10px;min-width:100px;">IFSC Code</span>
-      <span style="font-weight:600;color:#1e293b;">: ${companyInfo.bankIFSC}</span>
+      <span style="font-weight:600;color:#1e293b;">: ${bankInfo.ifscCode || ""}</span>
     </div>
+    ${
+      bankInfo.swiftCode
+        ? `<div style="display:flex;gap:8px;">
+      <span style="color:#64748b;font-size:10px;min-width:100px;">SWIFT Code</span>
+      <span style="font-weight:600;color:#1e293b;">: ${bankInfo.swiftCode}</span>
+    </div>`
+        : ""
+    }
   </div>
-</div>
+</div>`
+    : ""
+}
 
- <div class="terms-title" >Terms &amp; Conditions</div>
+${
+  signatureUrl
+    ? `
+<div style="margin-top:10px;text-align:right;">
+  <img src="${signatureUrl}" alt="Authorised Signature" style="height:50px;object-fit:contain;" />
+  <div style="font-size:10px;color:#334155;border-top:1px solid #aaa;display:inline-block;padding-top:3px;min-width:140px;">Authorised Signatory</div>
+</div>`
+    : ""
+}
+
+  ${
+    termsText
+      ? `
+ <div class="terms-title">Terms &amp; Conditions</div>
   <div class="terms-subtitle">
     Invoice No: <strong>${bill.billNumber}</strong> &nbsp;|&nbsp;
-    ${companyInfo.companyName} &nbsp;|&nbsp;
-    ${companyInfo.website}
+    ${co.name || ""} &nbsp;|&nbsp;
+    ${co.website || ""}
   </div>
-  ${Page1termsHTML}
+  <div style="font-size:10px;color:#334155;line-height:1.5;white-space:pre-wrap;">${termsText}</div>`
+      : ""
+  }
 
-  <!-- Page 1 Footer -->
+  <!-- Page Footer -->
  <div class="page1-footer" style="position:static;padding-top:8px;border-top:1px solid #e2e8f0;font-size:9.5px;color:#94a3b8;text-align:center;line-height:1.5; page-break-inside:avoid;">
-    <strong>SUBJECT TO ${companyInfo.jurisdiction} JURISDICTION</strong> &nbsp;|&nbsp;
-    This is a System Generated Invoice |&nbsp; Page 1 of 2
+    <strong>SUBJECT TO ${jurisdiction} JURISDICTION</strong> &nbsp;|&nbsp;
+    This is a System Generated Invoice
   </div>
-</div>
-
-
-
-<!-- ==================== PAGE 2: TERMS & CONDITIONS ==================== -->
-<div class="terms-page">
- 
-
-  ${termsHTML}
-
-  <div class="terms-footer">
-  <strong>${companyInfo.companyName}</strong><br>
-  ${companyInfo.addressLine1}, ${companyInfo.addressLine2}, ${companyInfo.cityPincode}<br>
-  Email: ${companyInfo.email} &nbsp;|&nbsp; Website: ${companyInfo.website}<br>
-  GSTIN: ${companyInfo.gstin} &nbsp;|&nbsp; CIN: ${companyInfo.cin}<br><br>
-  <strong>SUBJECT TO ${companyInfo.jurisdiction} JURISDICTION</strong>
-  &nbsp;|&nbsp; Page 2 of 2
-</div>
 </div>
 
 </body>
@@ -1080,7 +1008,7 @@ const generateHTML = (bill, client) => {
 };
 
 // ---------- Main export ----------
-const generatePdf = async (bill, client) => {
+const generatePdf = async (bill, client, company = {}, bank = {}, options = {}) => {
   console.log(`Generating PDF for bill: ${bill.billNumber}`);
 
   let browser = null;
@@ -1106,7 +1034,7 @@ const generatePdf = async (bill, client) => {
       deviceScaleFactor: 1,
     });
 
-    const html = generateHTML(bill, client);
+    const html = generateHTML(bill, client, company, bank, options);
 
     console.log("Setting HTML content...");
     await page.setContent(html, {
@@ -1136,7 +1064,8 @@ const generatePdf = async (bill, client) => {
     );
 
     // Save PDF for debugging (optional)
-    const debugPath = path.join(__dirname, "debug", `${bill.billNumber}.pdf`);
+    const debugName = `${options.docType ? `${options.docType}-` : ""}${bill.billNumber}.pdf`;
+    const debugPath = path.join(__dirname, "debug", debugName);
     if (!fs.existsSync(path.dirname(debugPath))) {
       fs.mkdirSync(path.dirname(debugPath), { recursive: true });
     }

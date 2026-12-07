@@ -1,0 +1,209 @@
+const Company = require("./company.model");
+const Bank = require("./bank.model");
+
+const COMPANY_FIELDS = [
+  "name",
+  "logo",
+  "signature",
+  "address",
+  "gstin",
+  "cin",
+  "pan",
+  "mobile",
+  "email",
+  "website",
+  "state",
+  "stateCode",
+  "msmeNumber",
+  "termsAndConditions",
+  "proformaStartNumber",
+  "invoiceStartNumber",
+];
+
+const BANK_FIELDS = [
+  "bankName",
+  "under",
+  "accountHolderName",
+  "accountNumber",
+  "ifscCode",
+  "swiftCode",
+  "branchName",
+];
+
+const pick = (source, fields) => {
+  const out = {};
+  fields.forEach((key) => {
+    if (source[key] !== undefined) out[key] = source[key];
+  });
+  return out;
+};
+
+/* ------------------------------ Companies ------------------------------ */
+
+// Starts empty; the superadmin adds companies from the UI.
+const getCompanies = async () => Company.find().sort({ createdAt: 1 });
+
+// The company whose details are shown on new invoices by default (may be null
+// until the superadmin adds one).
+const getDefaultCompany = async () =>
+  (await Company.findOne({ isDefault: true })) ||
+  (await Company.findOne().sort({ createdAt: 1 }));
+
+// Backwards-compatible alias: existing invoice forms/pages just need the
+// default company to read tax state and preview details.
+const getCompany = getDefaultCompany;
+
+const createCompany = async (data) => {
+  const count = await Company.countDocuments();
+  const isDefault = data.isDefault === true || count === 0;
+
+  if (isDefault) {
+    await Company.updateMany({}, { isDefault: false });
+  }
+
+  const company = await Company.create({
+    ...pick(data, COMPANY_FIELDS),
+    isDefault,
+  });
+  return company;
+};
+
+const updateCompany = async (id, data) => {
+  const company = await Company.findById(id);
+  if (!company) {
+    throw new Error("Company not found");
+  }
+
+  if (data.isDefault === true) {
+    await Company.updateMany({ _id: { $ne: id } }, { isDefault: false });
+  }
+
+  Object.assign(company, pick(data, COMPANY_FIELDS));
+  if (data.isDefault !== undefined) {
+    company.isDefault = data.isDefault === true;
+  }
+  await company.save();
+  return company;
+};
+
+const deleteCompany = async (id) => {
+  const company = await Company.findById(id);
+  if (!company) {
+    throw new Error("Company not found");
+  }
+
+  const wasDefault = company.isDefault;
+
+  // Remove the company's bank accounts along with it.
+  await Bank.deleteMany({ company: id });
+  await Company.findByIdAndDelete(id);
+
+  // Promote the next company to default so invoices always have a company.
+  if (wasDefault) {
+    const next = await Company.findOne().sort({ createdAt: 1 });
+    if (next) {
+      next.isDefault = true;
+      await next.save();
+    }
+  }
+
+  return { message: "Company deleted successfully" };
+};
+
+/* -------------------------------- Banks -------------------------------- */
+
+const getBanks = async (companyId) => {
+  if (!companyId) {
+    throw new Error("Company is required");
+  }
+  return Bank.find({ company: companyId }).sort({ createdAt: 1 });
+};
+
+const getDefaultBank = async (companyId) => {
+  // When no company is provided, fall back to the default company.
+  const targetCompanyId = companyId || (await getDefaultCompany())?._id;
+  if (!targetCompanyId) return null;
+
+  return (
+    (await Bank.findOne({ company: targetCompanyId, isDefault: true })) ||
+    (await Bank.findOne({ company: targetCompanyId }).sort({ createdAt: 1 }))
+  );
+};
+
+const createBank = async (companyId, data) => {
+  if (!companyId) {
+    throw new Error("Company is required");
+  }
+
+  const count = await Bank.countDocuments({ company: companyId });
+  const isDefault = data.isDefault === true || count === 0;
+
+  if (isDefault) {
+    await Bank.updateMany({ company: companyId }, { isDefault: false });
+  }
+
+  const bank = await Bank.create({
+    ...pick(data, BANK_FIELDS),
+    isDefault,
+    company: companyId,
+  });
+  return bank;
+};
+
+const updateBank = async (id, data) => {
+  const bank = await Bank.findById(id);
+  if (!bank) {
+    throw new Error("Bank not found");
+  }
+
+  if (data.isDefault === true) {
+    await Bank.updateMany(
+      { company: bank.company, _id: { $ne: id } },
+      { isDefault: false },
+    );
+  }
+
+  Object.assign(bank, pick(data, BANK_FIELDS));
+  if (data.isDefault !== undefined) {
+    bank.isDefault = data.isDefault === true;
+  }
+  await bank.save();
+  return bank;
+};
+
+const deleteBank = async (id) => {
+  const bank = await Bank.findById(id);
+  if (!bank) {
+    throw new Error("Bank not found");
+  }
+
+  const wasDefault = bank.isDefault;
+  const companyId = bank.company;
+  await Bank.findByIdAndDelete(id);
+
+  if (wasDefault) {
+    const next = await Bank.findOne({ company: companyId }).sort({
+      createdAt: 1,
+    });
+    if (next) {
+      next.isDefault = true;
+      await next.save();
+    }
+  }
+
+  return { message: "Bank deleted successfully" };
+};
+
+module.exports = {
+  getCompany,
+  getCompanies,
+  getDefaultCompany,
+  createCompany,
+  updateCompany,
+  deleteCompany,
+  getBanks,
+  getDefaultBank,
+  createBank,
+  updateBank,
+  deleteBank,
+};

@@ -4,6 +4,23 @@ const User = require("../users/user.model");
 const { ROLES } = require("../../constants/roles");
 const { generatePdf } = require("../../utils/pdfGenerator");
 const { sendBillEmail } = require("../../utils/email");
+const companyService = require("../company/company.service");
+
+// Generate the invoice PDF. Prefer the frozen snapshot captured when the bill
+// was created; fall back to the current default company + bank for legacy bills.
+const buildInvoicePdf = async (bill) => {
+  let company = bill.companySnapshot?.name ? bill.companySnapshot : null;
+  let bank = bill.bankSnapshot?.bankName ? bill.bankSnapshot : null;
+
+  if (!company) {
+    company = await companyService.getDefaultCompany();
+  }
+  if (!bank) {
+    bank = await companyService.getDefaultBank(company?._id);
+  }
+
+  return generatePdf(bill, bill.client, company || {}, bank || {});
+};
 
 
 const INVOICE_PREFIX = "PFTPL";
@@ -19,72 +36,143 @@ const getFinancialYear = (date = new Date()) => {
   return `${String(startYear).slice(-2)}-${String(startYear + 1).slice(-2)}`;
 };
 
-// Tax Invoice series: PFTPL/26-27/0450
-const generateTaxInvoiceNumber = async () => {
-  const financialYear = getFinancialYear();
-  const prefix = `${INVOICE_PREFIX}/${financialYear}/`;
-
-
-  const bills = await Bill.find({
-    billNumber: { $regex: `^${prefix}` },
-  }).select("billNumber");
-
-  let maxNumber = 0;
-
-  for (const b of bills) {
-    const num = parseInt(b.billNumber.split("/")[2], 10);
-    if (!Number.isNaN(num) && num > maxNumber) {
-      maxNumber = num;
-    }
-  }
-
-
-  const nextNumber = Math.max(INVOICE_START_NUMBER, maxNumber + 1);
-
-  return `${prefix}${String(nextNumber).padStart(4, "0")}`;
+// A company can configure its invoice-number format as a free-form string such
+// as "INV-ORG-2026-001" or "PFTPL/26-27/0450". The trailing digits are the
+// running counter, everything before them is the literal prefix, and the number
+// of digits sets the zero padding. Returns null when there are no trailing
+// digits to work with.
+const parseNumberFormat = (value) => {
+  const raw = String(value ?? "").trim();
+  const match = raw.match(/^(.*?)(\d+)$/);
+  if (!match) return null;
+  const [, prefix, digits] = match;
+  return { prefix, pad: digits.length, start: parseInt(digits, 10) };
 };
 
-// Proforma Invoice series (draft bills): CLOUDE-26-0281
-const generateProformaNumber = async () => {
-  const fyStart = getFinancialYear().split("-")[0];
-  const prefix = `${PROFORMA_PREFIX}-${fyStart}-`;
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// Next counter for a prefix, skipping numbers already used by existing bills
+// that share the same prefix (so numbers never repeat). Scans the given fields
+// so a series kept in more than one column stays unique.
+const resolveNextCounter = async (prefix, start, fields = ["billNumber"]) => {
+  const regex = `^${escapeRegExp(prefix)}`;
   const bills = await Bill.find({
-    billNumber: { $regex: `^${prefix}` },
-  }).select("billNumber");
+    $or: fields.map((field) => ({ [field]: { $regex: regex } })),
+  }).select(fields.join(" "));
 
-  let maxNumber = 0;
-
+  let maxExisting = 0;
   for (const b of bills) {
-    const num = parseInt(b.billNumber.split("-").pop(), 10);
-    if (!Number.isNaN(num) && num > maxNumber) {
-      maxNumber = num;
+    for (const field of fields) {
+      const value = b[field];
+      if (typeof value !== "string" || !value.startsWith(prefix)) continue;
+      const num = parseInt(value.slice(prefix.length), 10);
+      if (!Number.isNaN(num) && num > maxExisting) {
+        maxExisting = num;
+      }
     }
   }
-
-  const nextNumber = Math.max(PROFORMA_START_NUMBER, maxNumber + 1);
-
-  return `${prefix}${String(nextNumber).padStart(4, "0")}`;
+  return Math.max(start, maxExisting + 1);
 };
+
+// Build the next invoice number from a company-configured format, falling back
+// to the default { prefix, pad, start } pattern when the format is unusable.
+const buildInvoiceNumber = async (format, fallback, fields) => {
+  const parsed = parseNumberFormat(format) || fallback;
+  const next = await resolveNextCounter(parsed.prefix, parsed.start, fields);
+  return `${parsed.prefix}${String(next).padStart(parsed.pad, "0")}`;
+};
+
+// Tax Invoice series. Default format: PFTPL/26-27/0450
+const generateTaxInvoiceNumber = (startFormat) =>
+  buildInvoiceNumber(
+    startFormat,
+    {
+      prefix: `${INVOICE_PREFIX}/${getFinancialYear()}/`,
+      pad: 4,
+      start: INVOICE_START_NUMBER,
+    },
+    ["billNumber"],
+  );
+
+// Proforma Invoice series (draft bills). Default format: CLOUDE-26-0281
+const generateProformaNumber = (startFormat) =>
+  buildInvoiceNumber(
+    startFormat,
+    {
+      prefix: `${PROFORMA_PREFIX}-${getFinancialYear().split("-")[0]}-`,
+      pad: 4,
+      start: PROFORMA_START_NUMBER,
+    },
+    ["billNumber", "proformaNumber"],
+  );
 
 const isProformaBillNumber = (billNumber) =>
   typeof billNumber === "string" &&
   billNumber.toUpperCase().startsWith(`${PROFORMA_PREFIX}-`);
 
-// draft / Proforma Invoice => CLOUDE series, warna current PFTPL series
-const generateBillNumber = async (status = "draft") =>
-  status === "draft" ? generateProformaNumber() : generateTaxInvoiceNumber();
+const createBill = async (billData, user) => {
+  const userId = user.id;
+  // Bills created by a superadmin — or by any team member configured as
+  // "Without Approval" (approvalRequired === false) — skip the approval flow.
+  const isAutoApproved =
+    user.role === ROLES.SUPERADMIN || user.approvalRequired === false;
 
-const createBill = async (billData, userId) => {
   const client = await Client.findById(billData.clientId);
   if (!client) {
     throw new Error("Client not found");
   }
 
-  const billNumber = await generateBillNumber("draft");
+  // Freeze the current default company + its default bank onto the bill so the
+  // invoice always stays linked to this exact data, even if defaults change.
+  const company = await companyService.getDefaultCompany();
+  const bank = await companyService.getDefaultBank(company?._id);
+
+  // Auto-approved bills get the Tax Invoice series directly, but they also keep
+  // a separate Proforma number so both documents can be downloaded. Everyone
+  // else starts as a draft (Proforma) bill. Start formats come from the company.
+  const billNumber = isAutoApproved
+    ? await generateTaxInvoiceNumber(company?.invoiceStartNumber)
+    : await generateProformaNumber(company?.proformaStartNumber);
+  const proformaNumber = isAutoApproved
+    ? await generateProformaNumber(company?.proformaStartNumber)
+    : "";
+
+  const companySnapshot = company
+    ? {
+        companyId: company._id,
+        name: company.name,
+        logo: company.logo,
+        signature: company.signature,
+        address: company.address,
+        gstin: company.gstin,
+        cin: company.cin,
+        pan: company.pan,
+        mobile: company.mobile,
+        email: company.email,
+        website: company.website,
+        state: company.state,
+        stateCode: company.stateCode,
+        msmeNumber: company.msmeNumber,
+        termsAndConditions: company.termsAndConditions,
+      }
+    : null;
+
+  const bankSnapshot = bank
+    ? {
+        bankId: bank._id,
+        bankName: bank.bankName,
+        under: bank.under,
+        accountHolderName: bank.accountHolderName,
+        accountNumber: bank.accountNumber,
+        ifscCode: bank.ifscCode,
+        swiftCode: bank.swiftCode,
+        branchName: bank.branchName,
+      }
+    : null;
 
   const bill = new Bill({
     billNumber,
+    proformaNumber,
     client: billData.clientId,
     createdBy: userId,
     service: billData.service,
@@ -93,8 +181,12 @@ const createBill = async (billData, userId) => {
     renewalDate: billData.renewalDate,
     amount: billData.amount,
     remark: billData.remark || "",
-    status: "draft",
+    status: isAutoApproved ? "approved" : "draft",
     parentBill: billData.parentBillId || undefined,
+    approvedBy: isAutoApproved ? userId : undefined,
+    approvedAt: isAutoApproved ? new Date() : undefined,
+    companySnapshot,
+    bankSnapshot,
   });
 
   await bill.save();
@@ -397,9 +489,10 @@ const submitBill = async (id, userId) => {
     throw new Error("Only draft or correction bills can be submitted");
   }
 
-  // Draft (Proforma) se pending approval me jaate hi Tax Invoice (PFTPL) series assign karo
+  // Draft (Proforma) se pending approval me jaate hi Tax Invoice series assign karo
   if (isProformaBillNumber(bill.billNumber)) {
-    bill.billNumber = await generateTaxInvoiceNumber();
+    const company = await companyService.getDefaultCompany();
+    bill.billNumber = await generateTaxInvoiceNumber(company?.invoiceStartNumber);
   }
 
   bill.status = "pending_approval";
@@ -445,7 +538,8 @@ const approveBill = async (id, userId, billNumber, remark) => {
     bill.billNumber = requestedNumber;
   } else if (isProformaBillNumber(bill.billNumber) || !bill.billNumber) {
     // Proforma (CLOUDE) number ko Tax Invoice series se replace karo
-    bill.billNumber = await generateTaxInvoiceNumber();
+    const company = await companyService.getDefaultCompany();
+    bill.billNumber = await generateTaxInvoiceNumber(company?.invoiceStartNumber);
   }
 
   bill.status = "approved";
@@ -492,7 +586,7 @@ const sendBillEmailToClient = async (id, userId) => {
       throw new Error("Proforma Invoice has already been sent.");
     }
 
-    const pdfBuffer = await generatePdf(bill, bill.client);
+    const pdfBuffer = await buildInvoicePdf(bill);
 
     await sendBillEmail(bill, bill.client.email, pdfBuffer);
 
@@ -512,7 +606,7 @@ const sendBillEmailToClient = async (id, userId) => {
       throw new Error("Invoice has already been sent.");
     }
 
-    const pdfBuffer = await generatePdf(bill, bill.client);
+    const pdfBuffer = await buildInvoicePdf(bill);
 
     await sendBillEmail(bill, bill.client.email, pdfBuffer);
 
