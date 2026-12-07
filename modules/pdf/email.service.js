@@ -48,7 +48,7 @@ const sendBillEmail = async (bill, clientEmail, pdfBuffer) => {
             <div style="background-color: #f8f9fa; padding: 15px; border-radius: 5px; margin: 20px 0;">
               <p><strong>Invoice Number:</strong> ${bill.billNumber}</p>
               <p><strong>Billing Date:</strong> ${new Date(bill.billingDate).toLocaleDateString()}</p>
-              <p><strong>Amount:</strong> ₹${bill.amount}</p>
+              <p><strong>Amount:</strong> ${bill.amount}</p>
             </div>
             <p>Regards,<br>
             <strong>${process.env.FROM_NAME || "CloudeData"}</strong></p>

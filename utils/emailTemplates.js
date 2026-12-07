@@ -189,7 +189,7 @@ const getRenewalReminderEmail = (bill, client, daysLeft) => {
             </div>
             <div class="info-item">
               <span class="label">Amount</span>
-              <span class="value">₹${bill.amount.toLocaleString()}</span>
+              <span class="value">${bill.amount.toLocaleString()}</span>
             </div>
           </div>
 

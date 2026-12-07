@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Client = require('./client.model');
 const User = require('../users/user.model');
 const Bill = require('../bills/bill.model');
@@ -74,10 +75,30 @@ const findDuplicateFields = async (data = {}, excludeId = null) => {
     .map(({ field }) => field);
 };
 
-const getClients = async (query, user) => {
-  const { page = 1, limit = 10, search, salesPerson, allClients } = query;
+/* aggregate() $match mongoose casting nahi karta, isliye ObjectId manually cast karo */
+const castForAggregate = (filter) => {
+  if (filter.createdBy && mongoose.Types.ObjectId.isValid(filter.createdBy)) {
+    return {
+      ...filter,
+      createdBy: new mongoose.Types.ObjectId(filter.createdBy),
+    };
+  }
+  return filter;
+};
 
-  const filter = {
+const getClients = async (query, user) => {
+  const {
+    page = 1,
+    limit = 10,
+    search,
+    salesPerson,
+    allClients,
+    balanceType,
+    partyType,
+  } = query;
+
+  /* Base scope: ye card summary aur table dono ke liye common hai */
+  const baseFilter = {
     email: { $exists: true, $nin: ["", null] },
   };
 
@@ -86,10 +107,25 @@ const getClients = async (query, user) => {
 
   if (!includeAllClients) {
     if (user.role === ROLES.SALES) {
-      filter.createdBy = user.id;
+      baseFilter.createdBy = user.id;
     } else if (salesPerson) {
-      filter.createdBy = salesPerson;
+      baseFilter.createdBy = salesPerson;
     }
+  }
+
+  const filter = { ...baseFilter };
+
+  /* Party card filter: "To Collect" | "To Pay" */
+  if (balanceType) {
+    filter.openingBalanceType = balanceType;
+  }
+
+  /* Party type filter: "Customer" | "Supplier"
+     Purane records me partyType missing ho sakta hai — unhe Customer mana jaye */
+  if (partyType === "Customer") {
+    filter.partyType = { $in: ["Customer", null, ""] };
+  } else if (partyType === "Supplier") {
+    filter.partyType = "Supplier";
   }
 
   if (search) {
@@ -101,15 +137,46 @@ const getClients = async (query, user) => {
     ];
   }
 
-  const total = await Client.countDocuments(filter);
+  const [total, clients, salesPersons, summaryRows] = await Promise.all([
+    Client.countDocuments(filter),
+    Client.find(filter)
+      .populate("createdBy", "name email")
+      .sort({ createdAt: -1 })
+      .limit(limit * 1)
+      .skip((page - 1) * limit),
+    User.find({ role: ROLES.SALES }, "name email"),
+    Client.aggregate([
+      { $match: castForAggregate(baseFilter) },
+      {
+        $group: {
+          _id: "$openingBalanceType",
+          count: { $sum: 1 },
+          amount: { $sum: "$openingBalance" },
+        },
+      },
+    ]),
+  ]);
 
-  const clients = await Client.find(filter)
-    .populate("createdBy", "name email")
-    .sort({ createdAt: -1 })
-    .limit(limit * 1)
-    .skip((page - 1) * limit);
+  /* Cards ke liye totals: search/type filter se independent */
+  const summary = {
+    all: { count: 0, amount: 0 },
+    toCollect: { count: 0, amount: 0 },
+    toPay: { count: 0, amount: 0 },
+  };
 
-  const salesPersons = await User.find({ role: ROLES.SALES }, "name email");
+  summaryRows.forEach((row) => {
+    const count = row.count || 0;
+    const amount = row.amount || 0;
+
+    summary.all.count += count;
+    summary.all.amount += amount;
+
+    if (row._id === "To Collect") {
+      summary.toCollect = { count, amount };
+    } else if (row._id === "To Pay") {
+      summary.toPay = { count, amount };
+    }
+  });
 
   const clientIds = clients.map((c) => c._id);
 
@@ -136,6 +203,7 @@ const getClients = async (query, user) => {
     page: parseInt(page),
     totalPages: Math.ceil(total / limit),
     salesPersons,
+    summary,
   };
 };
 
