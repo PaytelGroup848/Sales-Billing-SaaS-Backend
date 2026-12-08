@@ -35,14 +35,15 @@ app.use(express.json());
 
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
-app.use("/api/users", require('./modules/users/transfer.routes'));
+app.use("/api/users", require("./modules/users/transfer.routes"));
 app.use("/api/clients", clientRoutes);
 app.use("/api/bills", billRoutes);
 app.use("/api/pdf", pdfRoutes);
 app.use("/api/renewals", renewalRoutes);
-app.use('/api/lost', require('./modules/lost/lost.routes'));
+app.use("/api/lost", require("./modules/lost/lost.routes"));
 app.use("/api/company", require("./modules/company/company.routes"));
 app.use("/api/items", require("./modules/items/item.routes"));
+app.use("/api/hsn", require("./modules/items/hsn.routes"));
 
 // Uploaded company assets (logo, signature)
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
@@ -68,8 +69,6 @@ const createDefaultSuperAdmin = async () => {
     console.error("Error creating default superadmin:", error.message);
   }
 };
-
-
 
 const PORT = process.env.PORT || 3000;
 
