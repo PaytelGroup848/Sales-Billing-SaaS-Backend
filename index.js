@@ -42,6 +42,7 @@ app.use("/api/pdf", pdfRoutes);
 app.use("/api/renewals", renewalRoutes);
 app.use('/api/lost', require('./modules/lost/lost.routes'));
 app.use("/api/company", require("./modules/company/company.routes"));
+app.use("/api/items", require("./modules/items/item.routes"));
 
 // Uploaded company assets (logo, signature)
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));

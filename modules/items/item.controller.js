@@ -1,0 +1,65 @@
+const itemService = require("./item.service");
+const { successResponse, errorResponse } = require("../../utils/apiResponse");
+
+const getItems = async (req, res) => {
+  try {
+    const result = await itemService.getItems(req.query, req.user);
+    return successResponse(res, result);
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
+};
+
+const getItemById = async (req, res) => {
+  try {
+    const item = await itemService.getItemById(req.params.id);
+    return successResponse(res, item);
+  } catch (error) {
+    return errorResponse(res, error.message, 404);
+  }
+};
+
+const createItem = async (req, res) => {
+  try {
+    const item = await itemService.createItem(req.body, req.user);
+    return successResponse(res, item, "Item created successfully", 201);
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
+};
+
+const updateItem = async (req, res) => {
+  try {
+    const item = await itemService.updateItem(req.params.id, req.body, req.user);
+    return successResponse(res, item, "Item updated successfully");
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
+};
+
+const deleteItem = async (req, res) => {
+  try {
+    const result = await itemService.deleteItem(req.params.id);
+    return successResponse(res, result, "Item deleted successfully");
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
+};
+
+const getItemHistory = async (req, res) => {
+  try {
+    const history = await itemService.getItemHistory(req.params.id);
+    return successResponse(res, history);
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
+};
+
+module.exports = {
+  getItems,
+  getItemById,
+  createItem,
+  updateItem,
+  deleteItem,
+  getItemHistory,
+};

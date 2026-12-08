@@ -1,0 +1,28 @@
+const express = require("express");
+const router = express.Router();
+const itemController = require("./item.controller");
+const { auth } = require("../../middleware/auth.middleware");
+const { authorize } = require("../../middleware/role.middleware");
+const { ROLES } = require("../../constants/roles");
+
+router.use(auth);
+
+router.get("/:id/history", itemController.getItemHistory);
+
+router.post(
+  "/",
+  authorize(ROLES.SUPERADMIN, ROLES.SALES),
+  itemController.createItem,
+);
+
+router.get("/", itemController.getItems);
+router.get("/:id", itemController.getItemById);
+router.put("/:id", itemController.updateItem);
+
+router.delete(
+  "/:id",
+  authorize(ROLES.SUPERADMIN),
+  itemController.deleteItem,
+);
+
+module.exports = router;
