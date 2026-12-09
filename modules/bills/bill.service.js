@@ -404,7 +404,7 @@ const getBills = async (query, user) => {
     endDate,
     renewalStartDate,
     renewalEndDate,
-    renewalFilter, // 'today', 'this_week', 'this_month'
+    renewalFilter,
     billingDateFilter,
     billingStartDate,
     billingEndDate,
@@ -427,6 +427,7 @@ const getBills = async (query, user) => {
   }
 
   if (search) {
+    // 1. Search in Clients
     const clientIds = await Client.find({
       $or: [
         { companyName: { $regex: search, $options: "i" } },
@@ -434,10 +435,30 @@ const getBills = async (query, user) => {
       ],
     }).distinct("_id");
 
+    // 2. Search in Items (Item Name, HSN, Custom Fields, etc.)
+    // Note: Regex on 'quantity' or 'rate' won't work directly unless converted to string,
+    // so we search string-based fields here.
+    const itemIds = await Item.find({
+      $or: [
+        { itemName: { $regex: search, $options: "i" } },
+        { hsnCode: { $regex: search, $options: "i" } },
+        { units: { $regex: search, $options: "i" } },
+        { godown: { $regex: search, $options: "i" } },
+        { "customFields.value": { $regex: search, $options: "i" } },
+      ],
+    }).distinct("_id");
+
+    // 3. Bill-level filter combining everything
     filter.$or = [
       { billNumber: { $regex: search, $options: "i" } },
       { client: { $in: clientIds } },
       { "specifications.value": { $regex: search, $options: "i" } },
+
+      // Search within Bill Items array (handles item ID, item name snapshot, HSN snapshot, custom fields snapshot)
+      { "items.item": { $in: itemIds } },
+      { "items.itemName": { $regex: search, $options: "i" } },
+      { "items.hsnCode": { $regex: search, $options: "i" } },
+      { "items.customFields.value": { $regex: search, $options: "i" } },
     ];
   }
 
@@ -457,7 +478,7 @@ const getBills = async (query, user) => {
     if (endDate) filter.billingDate.$lte = new Date(endDate);
   }
 
-  // Billing date filters (NEW)
+  // Billing date filters
   if (billingStartDate || billingEndDate) {
     filter.billingDate = filter.billingDate || {};
     if (billingStartDate) filter.billingDate.$gte = new Date(billingStartDate);
@@ -469,28 +490,17 @@ const getBills = async (query, user) => {
     tomorrow.setDate(tomorrow.getDate() + 1);
 
     if (billingDateFilter === "today") {
-      filter.billingDate = {
-        $gte: today,
-        $lt: tomorrow,
-      };
+      filter.billingDate = { $gte: today, $lt: tomorrow };
     } else if (billingDateFilter === "this_week") {
       const weekStart = new Date(today);
       weekStart.setDate(weekStart.getDate() - weekStart.getDay());
       const weekEnd = new Date(weekStart);
       weekEnd.setDate(weekEnd.getDate() + 7);
-
-      filter.billingDate = {
-        $gte: weekStart,
-        $lt: weekEnd,
-      };
+      filter.billingDate = { $gte: weekStart, $lt: weekEnd };
     } else if (billingDateFilter === "this_month") {
       const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
       const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-
-      filter.billingDate = {
-        $gte: monthStart,
-        $lt: monthEnd,
-      };
+      filter.billingDate = { $gte: monthStart, $lt: monthEnd };
     }
   }
 
@@ -506,28 +516,17 @@ const getBills = async (query, user) => {
     tomorrow.setDate(tomorrow.getDate() + 1);
 
     if (renewalFilter === "today") {
-      filter.renewalDate = {
-        $gte: today,
-        $lt: tomorrow,
-      };
+      filter.renewalDate = { $gte: today, $lt: tomorrow };
     } else if (renewalFilter === "this_week") {
       const weekStart = new Date(today);
       weekStart.setDate(weekStart.getDate() - weekStart.getDay());
       const weekEnd = new Date(weekStart);
       weekEnd.setDate(weekEnd.getDate() + 7);
-
-      filter.renewalDate = {
-        $gte: weekStart,
-        $lt: weekEnd,
-      };
+      filter.renewalDate = { $gte: weekStart, $lt: weekEnd };
     } else if (renewalFilter === "this_month") {
       const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
       const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-
-      filter.renewalDate = {
-        $gte: monthStart,
-        $lt: monthEnd,
-      };
+      filter.renewalDate = { $gte: monthStart, $lt: monthEnd };
     }
   }
 
