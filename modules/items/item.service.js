@@ -18,7 +18,7 @@ const FIELD_LABELS = {
 
 const TRACKED_FIELDS = Object.keys(FIELD_LABELS);
 
-/* Global custom fields (e.g. "IMEI") ko { key, label, value } shape me normalize karo */
+
 const normalizeCustomFields = (list) => {
   if (!Array.isArray(list)) return [];
   return list

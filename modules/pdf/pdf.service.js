@@ -2,10 +2,9 @@ const Bill = require("../bills/bill.model");
 const { generatePdf } = require("../../utils/pdfGenerator");
 const { sendBillEmail } = require("./email.service");
 const companyService = require("../company/company.service");
+const { generateHTML } = require("../../utils/pdfGenerator");
 
-// Generate the invoice PDF. Prefer the frozen snapshot captured when the bill
-// was created; fall back to the current default company + bank for legacy bills.
-// `docType` ("proforma" | "tax") optionally forces a document variant.
+
 const buildInvoicePdf = async (bill, docType) => {
   let company = bill.companySnapshot?.name ? bill.companySnapshot : null;
   let bank = bill.bankSnapshot?.bankName ? bill.bankSnapshot : null;
@@ -81,8 +80,27 @@ const sendPdfToEmail = async (billId, email) => {
   };
 };
 
+
+const getInvoiceHtml = async (billId, docType) => {
+  const bill = await Bill.findById(billId).populate("client");
+  if (!bill) throw new Error("Bill not found");
+  if (!bill.client) throw new Error("Client not found for this bill");
+
+  let company = bill.companySnapshot?.name ? bill.companySnapshot : null;
+  let bank = bill.bankSnapshot?.bankName ? bill.bankSnapshot : null;
+  if (!company) company = await companyService.getDefaultCompany();
+  if (!bank) bank = await companyService.getDefaultBank(company?._id);
+
+  const html = generateHTML(bill, bill.client, company || {}, bank || {}, {
+    docType,
+  });
+
+  return { html, bill };
+};
+
 module.exports = {
   downloadPdf,
   downloadAndSendPdf,
   sendPdfToEmail,
+  getInvoiceHtml,
 };

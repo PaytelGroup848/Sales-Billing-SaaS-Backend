@@ -1,12 +1,8 @@
 const pdfService = require("./pdf.service");
 const { errorResponse, successResponse } = require("../../utils/apiResponse");
 
-
 const downloadPdf = async (req, res) => {
   try {
-    // ?type=proforma | ?type=tax picks the document variant (defaults to the
-    // bill status). Used so an approved superadmin bill can also be downloaded
-    // as a Proforma Invoice.
     const docType = req.query.type;
     const { pdfBuffer, bill } = await pdfService.downloadPdf(
       req.params.billId,
@@ -35,19 +31,16 @@ const downloadPdf = async (req, res) => {
   }
 };
 
-
 const downloadAndSendPdf = async (req, res) => {
   try {
     const { billId } = req.params;
-    const { email } = req.body; 
+    const { email } = req.body;
 
     let result;
 
     if (email) {
-      // Send to custom email
       result = await pdfService.sendPdfToEmail(billId, email);
     } else {
-      // Send to client's email from database
       result = await pdfService.downloadAndSendPdf(billId);
     }
 
@@ -62,7 +55,6 @@ const downloadAndSendPdf = async (req, res) => {
     return errorResponse(res, error.message);
   }
 };
-
 
 const sendPdfToEmail = async (req, res) => {
   try {
@@ -87,8 +79,25 @@ const sendPdfToEmail = async (req, res) => {
   }
 };
 
+const getInvoiceHtml = async (req, res) => {
+  try {
+    const docType = req.query.type;
+    const { html } = await pdfService.getInvoiceHtml(
+      req.params.billId,
+      docType,
+    );
+
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(html);
+  } catch (error) {
+    console.error("HTML error:", error);
+    return errorResponse(res, error.message);
+  }
+};
+
 module.exports = {
   downloadPdf,
   downloadAndSendPdf,
   sendPdfToEmail,
+  getInvoiceHtml,
 };

@@ -2,7 +2,7 @@ const express = require("express");
 const router = express.Router();
 const pdfController = require("./pdf.controller");
 
-// Download PDF only
+router.get("/:billId/html", pdfController.getInvoiceHtml);
 router.get("/:billId", pdfController.downloadPdf);
 
 // NEW: Download and send PDF via email (to client's email)

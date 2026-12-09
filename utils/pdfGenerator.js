@@ -582,6 +582,11 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
     @page { size: A4; margin: 0; }
     * { margin:0; padding:0; box-sizing:border-box; font-family: Arial, sans-serif; }
 
+    html, body, * {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
     body { background:#fff; color:#1e293b; }
 
   
@@ -597,32 +602,30 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
 }
     .page:last-child { page-break-after: avoid; }
 
-    .invoice-header {
-      position: relative;
-      padding-bottom: 6px;
-      margin-bottom: 5px;
-      min-height: 30px;
-    }
+  .invoice-header {
+  position: relative;
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+  min-height: 60px;
+}
 
- ${
-   logoUrl
-     ? `
-.page::before {
-  content: "";
+${
+  logoUrl
+    ? `
+.page > .watermark {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%) rotate(-20deg);
   width: 120mm;
   height: 120mm;
-  background: url("${logoUrl}") no-repeat center;
-  background-size: contain;
+  object-fit: contain;
   opacity: 0.2;
   z-index: 0;
   pointer-events: none;
 }`
-     : ""
- }
+    : ""
+}
 
     /* Everything else should stay above watermark */
     .page > * {
@@ -630,23 +633,26 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
       z-index: 1;
     }
 
-    .company-logo {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 92px;
-      height: auto;
-    }
+   .company-logo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 130px;
+  max-height: 56px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
 
-    .invoice-title {
-      text-align: center;
-      font-size: 15px;
-      font-weight: 700;
-      letter-spacing: 1px;
-      text-transform: uppercase;
-      color: #1e293b;
-      line-height: 42px;
-    }
+.invoice-title {
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #1e293b;
+  line-height: 56px;
+}
 
     /* Top info grid */
     .top-grid {
@@ -770,6 +776,8 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
 <body>
 
 <div class="page">
+
+  ${logoUrl ? `<img class="watermark" src="${logoUrl}" alt="" />` : ""}
 
   ${
     isPaid
@@ -1029,4 +1037,4 @@ const generatePdf = async (
   }
 };
 
-module.exports = { generatePdf };
+module.exports = { generatePdf, generateHTML };

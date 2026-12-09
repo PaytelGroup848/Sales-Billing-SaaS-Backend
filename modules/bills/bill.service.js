@@ -33,7 +33,10 @@ const normalizeItems = (items) =>
         amount: Number((quantity * rate).toFixed(2)),
         taxRate: toNumber(line?.taxRate),
         typeOfSupply: line?.typeOfSupply || "Goods",
-        customFields: (Array.isArray(line?.customFields) ? line.customFields : [])
+        customFields: (Array.isArray(line?.customFields)
+          ? line.customFields
+          : []
+        )
           .map((field) => ({
             key: String(field?.key || "").trim(),
             label: String(field?.label || "").trim(),
@@ -60,12 +63,10 @@ const buildInvoicePdf = async (bill) => {
   return generatePdf(bill, bill.client, company || {}, bank || {});
 };
 
-
 const INVOICE_PREFIX = "PFTPL";
 const INVOICE_START_NUMBER = 450;
 const PROFORMA_PREFIX = "CLOUDE";
-const PROFORMA_START_NUMBER = 281; 
-
+const PROFORMA_START_NUMBER = 281;
 
 const getFinancialYear = (date = new Date()) => {
   const year = date.getFullYear();
@@ -148,8 +149,9 @@ const isProformaBillNumber = (billNumber) =>
   typeof billNumber === "string" &&
   billNumber.toUpperCase().startsWith(`${PROFORMA_PREFIX}-`);
 
-// When a bill line changes an item's quantity/rate, keep the master Item in
-// sync (chosen behaviour) and record it in the item history timeline.
+
+
+
 const syncMasterItems = async (items, user) => {
   await Promise.all(
     items
@@ -158,25 +160,25 @@ const syncMasterItems = async (items, user) => {
         const master = await Item.findById(line.item);
         if (!master) return;
 
-        const newValue = Number((line.quantity * line.rate).toFixed(2));
+
+        const billedQty = toNumber(line.quantity);
+        const newQty = Math.max(0, toNumber(master.quantity) - billedQty);
+
+
+        const newValue = Number((newQty * toNumber(master.rate)).toFixed(2));
+
         const changes = [];
 
-        if (toNumber(master.quantity) !== line.quantity) {
+        if (toNumber(master.quantity) !== newQty) {
           changes.push({
             field: "quantity",
             label: "Quantity",
             from: master.quantity,
-            to: line.quantity,
+            to: newQty,
           });
         }
-        if (toNumber(master.rate) !== line.rate) {
-          changes.push({
-            field: "rate",
-            label: "Rate",
-            from: master.rate,
-            to: line.rate,
-          });
-        }
+
+
         if (toNumber(master.value) !== newValue) {
           changes.push({
             field: "value",
@@ -188,8 +190,7 @@ const syncMasterItems = async (items, user) => {
 
         if (!changes.length) return;
 
-        master.quantity = line.quantity;
-        master.rate = line.rate;
+        master.quantity = newQty;
         master.value = newValue;
         await master.save();
 
@@ -207,8 +208,7 @@ const syncMasterItems = async (items, user) => {
 
 const createBill = async (billData, user) => {
   const userId = user.id;
-  // Bills created by a superadmin — or by any team member configured as
-  // "Without Approval" (approvalRequired === false) — skip the approval flow.
+
   const isAutoApproved =
     user.role === ROLES.SUPERADMIN || user.approvalRequired === false;
 
@@ -217,7 +217,7 @@ const createBill = async (billData, user) => {
     throw new Error("Client not found");
   }
 
-  // Line items (new model). Fall back to the provided amount for legacy callers.
+
   const items = normalizeItems(billData.items);
   const gstType = GST_TYPES.includes(billData.gstType)
     ? billData.gstType
@@ -227,8 +227,7 @@ const createBill = async (billData, user) => {
       ? Number(items.reduce((sum, line) => sum + line.amount, 0).toFixed(2))
       : toNumber(billData.amount);
 
-  // Freeze the selected company + its bank onto the bill so the invoice always
-  // stays linked to this exact data, even if defaults change.
+
   const company = billData.companyId
     ? await companyService.getCompanyById(billData.companyId)
     : await companyService.getDefaultCompany();
@@ -236,9 +235,7 @@ const createBill = async (billData, user) => {
     ? await companyService.getBankById(billData.bankId)
     : await companyService.getDefaultBank(company?._id);
 
-  // Auto-approved bills get the Tax Invoice series directly, but they also keep
-  // a separate Proforma number so both documents can be downloaded. Everyone
-  // else starts as a draft (Proforma) bill. Start formats come from the company.
+
   const billNumber = isAutoApproved
     ? await generateTaxInvoiceNumber(company?.invoiceStartNumber)
     : await generateProformaNumber(company?.proformaStartNumber);
@@ -286,8 +283,12 @@ const createBill = async (billData, user) => {
     createdBy: userId,
     items,
     gstType,
-    billingDate: billData.billingDate ? new Date(billData.billingDate) : new Date(),
-    renewalDate: billData.renewalDate ? new Date(billData.renewalDate) : undefined,
+    billingDate: billData.billingDate
+      ? new Date(billData.billingDate)
+      : new Date(),
+    renewalDate: billData.renewalDate
+      ? new Date(billData.renewalDate)
+      : undefined,
     amount,
     remark: billData.remark || "",
     status: isAutoApproved ? "approved" : "draft",
@@ -312,11 +313,85 @@ const createBill = async (billData, user) => {
           renewedAt: new Date(),
         },
       },
-      { new: true },  
+      { new: true },
     );
   }
 
   return bill.populate("client createdBy approvedBy correctionBy");
+};
+
+const computeBillTotals = (bill) => {
+  const items = Array.isArray(bill.items) ? bill.items : [];
+  const baseAmount =
+    items.length > 0
+      ? items.reduce((s, l) => s + Number(l.amount || 0), 0)
+      : Number(bill.amount || 0);
+
+  const gstType = bill.gstType || "igst";
+  const sellerStateCode = String(bill.companySnapshot?.stateCode || "").trim();
+  const clientStateCode = String(bill.client?.stateCode || "").trim();
+  const clientCountry = String(bill.client?.country || "").trim();
+
+  let effectiveType = gstType;
+  if (!["igst", "cgst_sgst", "vat", "none"].includes(gstType)) {
+    if (!clientCountry) effectiveType = "igst";
+    else if (!clientStateCode) effectiveType = "none";
+    else if (clientStateCode === sellerStateCode) effectiveType = "cgst_sgst";
+    else effectiveType = "igst";
+  }
+
+  const groupMap = {};
+  items.forEach((line) => {
+    const r =
+      line.taxRate !== undefined && line.taxRate !== null
+        ? Number(line.taxRate)
+        : 18;
+    groupMap[r] = (groupMap[r] || 0) + Number(line.amount || 0);
+  });
+
+  if (!items.length) {
+    groupMap[18] = baseAmount;
+  }
+
+  const groups = Object.keys(groupMap)
+    .map(Number)
+    .sort((a, b) => a - b)
+    .map((rate) => {
+      const taxable = groupMap[rate];
+      const tax = effectiveType === "none" ? 0 : (taxable * rate) / 100;
+      return {
+        rate,
+        taxable: Number(taxable.toFixed(2)),
+        tax: Number(tax.toFixed(2)),
+      };
+    });
+
+  const gstAmount = Number(groups.reduce((s, g) => s + g.tax, 0).toFixed(2));
+  const cgstAmount =
+    effectiveType === "cgst_sgst" ? Number((gstAmount / 2).toFixed(2)) : 0;
+  const sgstAmount =
+    effectiveType === "cgst_sgst"
+      ? Number((gstAmount - cgstAmount).toFixed(2))
+      : 0;
+  const igstAmount = effectiveType === "igst" ? gstAmount : 0;
+  const vatAmount = effectiveType === "vat" ? gstAmount : 0;
+
+  const totalAmount = Number((baseAmount + gstAmount).toFixed(2));
+  const roundedTotal = Math.round(totalAmount);
+
+  return {
+    taxType: effectiveType,
+    taxableAmount: Number(baseAmount.toFixed(2)),
+    gstAmount,
+    cgstAmount,
+    sgstAmount,
+    igstAmount,
+    vatAmount,
+    totalAmount,
+    roundedTotal,
+    roundOff: Number((roundedTotal - totalAmount).toFixed(2)),
+    groups,
+  };
 };
 
 const getBills = async (query, user) => {
@@ -467,19 +542,24 @@ const getBills = async (query, user) => {
     .limit(limit * 1)
     .skip((page - 1) * limit);
 
-  const salesPersons = await User.find(
-    { role: ROLES.SALES },
-    "name email"
-  );
+  const salesPersons = await User.find({ role: ROLES.SALES }, "name email");
 
   const allClientBillCounts = await Bill.aggregate([
-    { $group: { _id: '$client', count: { $sum: 1 } } },
+    { $group: { _id: "$client", count: { $sum: 1 } } },
     { $match: { count: { $gte: 2 } } },
   ]);
-  const clientsWithMultipleBills = allClientBillCounts.map((c) => c._id.toString());
+  const clientsWithMultipleBills = allClientBillCounts.map((c) =>
+    c._id.toString(),
+  );
+
+  const billsWithTotals = bills.map((b) => {
+    const plain = b.toObject();
+    plain.totals = computeBillTotals(plain);
+    return plain;
+  });
 
   return {
-    bills,
+    bills: billsWithTotals,
     total,
     page: parseInt(page),
     totalPages: Math.ceil(total / limit),
@@ -516,10 +596,55 @@ const getBillById = async (id) => {
     .populate("approvedBy", "name email")
     .populate("correctionBy", "name email");
 
-  if (!bill) {
-    throw new Error("Bill not found");
-  }
-  return bill;
+  if (!bill) throw new Error("Bill not found");
+
+  const plain = bill.toObject();
+  plain.totals = computeBillTotals(plain);
+  return plain;
+};
+
+
+const restoreMasterItems = async (items, user) => {
+  await Promise.all(
+    items
+      .filter((line) => line.item)
+      .map(async (line) => {
+        const master = await Item.findById(line.item);
+        if (!master) return;
+
+        const qtyToRestore = toNumber(line.quantity);
+        const newQty = toNumber(master.quantity) + qtyToRestore;
+        const newValue = Number((newQty * toNumber(master.rate)).toFixed(2));
+
+        const changes = [
+          {
+            field: "quantity",
+            label: "Quantity",
+            from: master.quantity,
+            to: newQty,
+          },
+          {
+            field: "value",
+            label: "Value",
+            from: master.value,
+            to: newValue,
+          },
+        ];
+
+        master.quantity = newQty;
+        master.value = newValue;
+        await master.save();
+
+        await ItemHistory.create({
+          item: master._id,
+          action: "updated",
+          changes,
+          performedBy: user.id,
+          performedByName: user.name || "",
+          performedByRole: user.role || "",
+        });
+      }),
+  );
 };
 
 const updateBill = async (id, updateData, user) => {
@@ -528,6 +653,7 @@ const updateBill = async (id, updateData, user) => {
     throw new Error("Bill not found");
   }
 
+  // Authorization checks
   if (user.role === ROLES.SALES) {
     if (bill.createdBy.toString() !== user.id) {
       throw new Error("Not authorized to update this bill");
@@ -537,10 +663,59 @@ const updateBill = async (id, updateData, user) => {
     }
   }
 
+  // 1. Capture the OLD items BEFORE updating so we know what to restore
+  const oldItems = bill.items ? JSON.parse(JSON.stringify(bill.items)) : [];
+
+  // 2. Update the bill using findByIdAndUpdate
   const updatedBill = await Bill.findByIdAndUpdate(id, updateData, {
     new: true,
-  }).populate("client createdBy approvedBy correctionBy");
-  return updatedBill;
+  });
+
+  if (!updatedBill) {
+    throw new Error("Failed to update bill");
+  }
+
+  // 3. Handle Inventory Stock Updates
+  if (Array.isArray(updateData.items)) {
+    // Restore the stock from the old bill items
+    if (oldItems.length > 0) {
+      await restoreMasterItems(oldItems, user);
+    }
+
+    // Deduct the stock for the newly updated bill items
+    if (updatedBill.items.length > 0) {
+      await syncMasterItems(updatedBill.items, user);
+    }
+  }
+
+  return updatedBill.populate("client createdBy approvedBy correctionBy");
+};
+
+const deleteBill = async (id, user) => {
+  const bill = await Bill.findById(id);
+  if (!bill) {
+    throw new Error("Bill not found");
+  }
+
+
+  if (user.role === ROLES.SALES) {
+    if (bill.createdBy.toString() !== user.id) {
+      throw new Error("Not authorized to delete this bill");
+    }
+    if (bill.status !== "draft") {
+      throw new Error("Can only delete draft bills");
+    }
+  }
+
+
+  if (bill.items && bill.items.length > 0) {
+    await restoreMasterItems(bill.items, user);
+  }
+
+
+  await Bill.findByIdAndDelete(id);
+
+  return { message: "Bill deleted successfully" };
 };
 
 const updateRemark = async (id, data, user) => {
@@ -568,24 +743,7 @@ const updateRemark = async (id, data, user) => {
   return bill.populate("client createdBy approvedBy correctionBy");
 };
 
-const deleteBill = async (id, user) => {
-  const bill = await Bill.findById(id);
-  if (!bill) {
-    throw new Error("Bill not found");
-  }
 
-  if (user.role === ROLES.SALES) {
-    if (bill.createdBy.toString() !== user.id) {
-      throw new Error("Not authorized to delete this bill");
-    }
-    if (bill.status !== "draft") {
-      throw new Error("Can only delete draft bills");
-    }
-  }
-
-  await Bill.findByIdAndDelete(id);
-  return { message: "Bill deleted successfully" };
-};
 
 const submitBill = async (id, userId) => {
   const bill = await Bill.findById(id);
@@ -604,7 +762,9 @@ const submitBill = async (id, userId) => {
   // Draft (Proforma) se pending approval me jaate hi Tax Invoice series assign karo
   if (isProformaBillNumber(bill.billNumber)) {
     const company = await companyService.getDefaultCompany();
-    bill.billNumber = await generateTaxInvoiceNumber(company?.invoiceStartNumber);
+    bill.billNumber = await generateTaxInvoiceNumber(
+      company?.invoiceStartNumber,
+    );
   }
 
   bill.status = "pending_approval";
@@ -651,7 +811,9 @@ const approveBill = async (id, userId, billNumber, remark) => {
   } else if (isProformaBillNumber(bill.billNumber) || !bill.billNumber) {
     // Proforma (CLOUDE) number ko Tax Invoice series se replace karo
     const company = await companyService.getDefaultCompany();
-    bill.billNumber = await generateTaxInvoiceNumber(company?.invoiceStartNumber);
+    bill.billNumber = await generateTaxInvoiceNumber(
+      company?.invoiceStartNumber,
+    );
   }
 
   bill.status = "approved";

@@ -52,7 +52,7 @@ const billItemSchema = new mongoose.Schema(
     amount: { type: Number, default: 0, min: 0 },
     taxRate: { type: Number, default: 0, min: 0 },
     typeOfSupply: { type: String, default: "Goods" },
-    // Custom field values (e.g. IMEI) copied from the selected/created item.
+
     customFields: [
       {
         key: String,
@@ -71,9 +71,7 @@ const billSchema = new mongoose.Schema(
       unique: true,
       required: true,
     },
-    // Proforma Invoice number. Superadmin-created bills are approved right away
-    // but still keep a separate Proforma number so both the Proforma Invoice and
-    // the Tax Invoice can be downloaded for the same bill.
+
     proformaNumber: {
       type: String,
       default: "",
@@ -88,22 +86,21 @@ const billSchema = new mongoose.Schema(
       ref: "User",
       required: true,
     },
-    // Legacy service selector (kept optional so older bills still load).
+
     service: {
       type: String,
       enum: ["ERP_ON_CLOUD", "RMS", "CTRLBOOKS", "FAIRWOOD"],
       required: false,
     },
-    // Line items. Replaces the old service + specifications model.
+
     items: { type: [billItemSchema], default: [] },
-    // GST type applied on the bill (auto-picked from company vs party GST/state,
-    // but user-editable): "igst" | "cgst_sgst" | "vat" | "none".
+
     gstType: {
       type: String,
       enum: ["igst", "cgst_sgst", "vat", "none"],
       default: "igst",
     },
-    // Legacy specifications array (kept for backward compatibility).
+
     specifications: [
       {
         key: String,
@@ -114,7 +111,7 @@ const billSchema = new mongoose.Schema(
       type: Date,
       required: true,
     },
-    // Renewal date is optional.
+
     renewalDate: {
       type: Date,
     },

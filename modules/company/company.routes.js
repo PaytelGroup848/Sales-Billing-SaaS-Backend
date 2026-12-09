@@ -37,7 +37,7 @@ router.post(
   companyController.uploadAsset,
 );
 
-// Bank accounts (per company -> ?companyId= or body.companyId)
+
 router.get("/banks", companyController.getBanks);
 router.post("/banks", authorize(ROLES.SUPERADMIN), companyController.createBank);
 router.put(
