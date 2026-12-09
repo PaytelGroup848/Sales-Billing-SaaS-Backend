@@ -427,7 +427,7 @@ const getBills = async (query, user) => {
   }
 
   if (search) {
-    // 1. Search in Clients
+
     const clientIds = await Client.find({
       $or: [
         { companyName: { $regex: search, $options: "i" } },
@@ -435,9 +435,7 @@ const getBills = async (query, user) => {
       ],
     }).distinct("_id");
 
-    // 2. Search in Items (Item Name, HSN, Custom Fields, etc.)
-    // Note: Regex on 'quantity' or 'rate' won't work directly unless converted to string,
-    // so we search string-based fields here.
+
     const itemIds = await Item.find({
       $or: [
         { itemName: { $regex: search, $options: "i" } },
@@ -448,13 +446,13 @@ const getBills = async (query, user) => {
       ],
     }).distinct("_id");
 
-    // 3. Bill-level filter combining everything
+
     filter.$or = [
       { billNumber: { $regex: search, $options: "i" } },
       { client: { $in: clientIds } },
       { "specifications.value": { $regex: search, $options: "i" } },
 
-      // Search within Bill Items array (handles item ID, item name snapshot, HSN snapshot, custom fields snapshot)
+
       { "items.item": { $in: itemIds } },
       { "items.itemName": { $regex: search, $options: "i" } },
       { "items.hsnCode": { $regex: search, $options: "i" } },
@@ -478,7 +476,7 @@ const getBills = async (query, user) => {
     if (endDate) filter.billingDate.$lte = new Date(endDate);
   }
 
-  // Billing date filters
+
   if (billingStartDate || billingEndDate) {
     filter.billingDate = filter.billingDate || {};
     if (billingStartDate) filter.billingDate.$gte = new Date(billingStartDate);
@@ -504,7 +502,7 @@ const getBills = async (query, user) => {
     }
   }
 
-  // Renewal date filters
+
   if (renewalStartDate || renewalEndDate) {
     filter.renewalDate = {};
     if (renewalStartDate) filter.renewalDate.$gte = new Date(renewalStartDate);
@@ -651,7 +649,6 @@ const updateBill = async (id, updateData, user) => {
     throw new Error("Bill not found");
   }
 
-  // Authorization checks
   if (user.role === ROLES.SALES) {
     if (bill.createdBy.toString() !== user.id) {
       throw new Error("Not authorized to update this bill");
@@ -661,10 +658,8 @@ const updateBill = async (id, updateData, user) => {
     }
   }
 
-  // 1. Capture the OLD items BEFORE updating so we know what to restore
   const oldItems = bill.items ? JSON.parse(JSON.stringify(bill.items)) : [];
 
-  // 2. Update the bill using findByIdAndUpdate
   const updatedBill = await Bill.findByIdAndUpdate(id, updateData, {
     new: true,
   });
@@ -787,12 +782,11 @@ const approveBill = async (id, userId, billNumber, remark) => {
     throw new Error("Only pending approval bills can be approved");
   }
 
-  // optional remark added by accountant while approving (stored separately)
   if (remark !== undefined && remark !== null) {
     bill.accountantRemark = String(remark).trim();
   }
 
-  // if accountant changed invoice number
+
   const requestedNumber =
     typeof billNumber === "string" ? billNumber.trim() : "";
 
@@ -813,7 +807,7 @@ const approveBill = async (id, userId, billNumber, remark) => {
 
     bill.billNumber = requestedNumber;
   } else if (isProformaBillNumber(bill.billNumber) || !bill.billNumber) {
-    // Proforma (CLOUDE) number ko Tax Invoice series se replace karo
+
     const company = await companyService.getDefaultCompany();
     bill.billNumber = await generateTaxInvoiceNumber(
       company?.invoiceStartNumber,
@@ -858,7 +852,6 @@ const sendBillEmailToClient = async (id, userId) => {
     throw new Error("Client email not found");
   }
 
-  // Draft -> Proforma Invoice
   if (bill.status === "draft") {
     if (bill.proformaSentAt) {
       throw new Error("Proforma Invoice has already been sent.");
@@ -878,7 +871,7 @@ const sendBillEmailToClient = async (id, userId) => {
     };
   }
 
-  // Approved -> Tax Invoice
+
   if (bill.status === "approved") {
     if (bill.emailSentAt) {
       throw new Error("Invoice has already been sent.");
