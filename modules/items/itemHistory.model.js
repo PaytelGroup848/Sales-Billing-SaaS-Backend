@@ -20,6 +20,8 @@ const itemHistorySchema = new mongoose.Schema(
     },
     action: { type: String, enum: ["created", "updated"], required: true },
     changes: { type: [changeSchema], default: [] },
+    reason: { type: String, default: "" },
+    referenceId: { type: mongoose.Schema.Types.ObjectId },
     performedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     performedByName: { type: String, default: "" },
     performedByRole: { type: String, default: "" },

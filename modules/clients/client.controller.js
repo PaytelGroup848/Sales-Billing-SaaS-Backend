@@ -66,22 +66,17 @@ const deleteClient = async (req, res) => {
 
 const getClientsWithoutBills = async (req, res) => {
   try {
-    // Get clients that have an email
     const allClients = await clientModel
-      .find({
-        email: { $exists: true, $nin: ["", null] },
-      })
+      .find({ isActive: { $ne: false } })
       .populate("createdBy", "name email")
       .lean();
 
-    // Get all client IDs that have at least one bill
     const clientsWithBillsData = await Bill.distinct("client");
 
     const clientIdsWithBills = new Set(
       clientsWithBillsData.filter(Boolean).map((id) => id.toString()),
     );
 
-    // Filter clients that do not have any bills
     const clientsWithoutBills = allClients.filter(
       (client) => !clientIdsWithBills.has(client._id.toString()),
     );
@@ -115,7 +110,6 @@ const getClientsWithoutBills = async (req, res) => {
     });
   }
 };
-
 const getClientBillStatus = async (req, res) => {
   try {
     const { id } = req.params;
