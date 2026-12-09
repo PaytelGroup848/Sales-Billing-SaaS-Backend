@@ -97,10 +97,10 @@ const getClients = async (query, user) => {
     partyType,
   } = query;
 
-  /* Base scope: ye card summary aur table dono ke liye common hai */
-  const baseFilter = {
-    email: { $exists: true, $nin: ["", null] },
-  };
+  /* Base scope: ye card summary aur table dono ke liye common hai.
+     Inline (bill modal) se sirf party name ke base par banayi gayi parties
+     bhi yahan dikhni chahiye, isliye koi email/field restriction nahi. */
+  const baseFilter = {};
 
   /* allClients=true par sabhi clients sabko dikhte hain (bill create ke waqt) */
   const includeAllClients = String(allClients) === "true";

@@ -16,6 +16,15 @@ const itemSchema = new mongoose.Schema(
       enum: ["Goods", "Services", "Capital Goods"],
       default: "Goods",
     },
+    // Values for the global custom fields defined in the Item module
+    // (see itemField.model.js). Each entry maps a field key/label to its value.
+    customFields: [
+      {
+        key: { type: String, required: true },
+        label: { type: String, required: true },
+        value: { type: String, default: "" },
+      },
+    ],
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

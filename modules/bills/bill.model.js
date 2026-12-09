@@ -38,6 +38,32 @@ const snapshotBankSchema = new mongoose.Schema(
   { _id: false },
 );
 
+// A single line item on the bill. Values are snapshotted so later edits to the
+// master Item never change an existing invoice. `item` keeps the master link so
+// bill-line edits can optionally sync back to the master Item.
+const billItemSchema = new mongoose.Schema(
+  {
+    item: { type: mongoose.Schema.Types.ObjectId, ref: "Item" },
+    itemName: { type: String, required: true, trim: true },
+    hsnCode: { type: String, default: "" },
+    units: { type: String, default: "" },
+    quantity: { type: Number, default: 1, min: 0 },
+    rate: { type: Number, default: 0, min: 0 },
+    amount: { type: Number, default: 0, min: 0 },
+    taxRate: { type: Number, default: 0, min: 0 },
+    typeOfSupply: { type: String, default: "Goods" },
+    // Custom field values (e.g. IMEI) copied from the selected/created item.
+    customFields: [
+      {
+        key: String,
+        label: String,
+        value: String,
+      },
+    ],
+  },
+  { _id: false },
+);
+
 const billSchema = new mongoose.Schema(
   {
     billNumber: {
@@ -62,11 +88,22 @@ const billSchema = new mongoose.Schema(
       ref: "User",
       required: true,
     },
+    // Legacy service selector (kept optional so older bills still load).
     service: {
       type: String,
-      enum: ["ERP_ON_CLOUD", "CTRLBOOKS", "FAIRWOOD"],
-      required: true,
+      enum: ["ERP_ON_CLOUD", "RMS", "CTRLBOOKS", "FAIRWOOD"],
+      required: false,
     },
+    // Line items. Replaces the old service + specifications model.
+    items: { type: [billItemSchema], default: [] },
+    // GST type applied on the bill (auto-picked from company vs party GST/state,
+    // but user-editable): "igst" | "cgst_sgst" | "vat" | "none".
+    gstType: {
+      type: String,
+      enum: ["igst", "cgst_sgst", "vat", "none"],
+      default: "igst",
+    },
+    // Legacy specifications array (kept for backward compatibility).
     specifications: [
       {
         key: String,
@@ -77,9 +114,9 @@ const billSchema = new mongoose.Schema(
       type: Date,
       required: true,
     },
+    // Renewal date is optional.
     renewalDate: {
       type: Date,
-      required: true,
     },
     amount: {
       type: Number,

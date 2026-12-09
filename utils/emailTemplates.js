@@ -170,7 +170,7 @@ const getRenewalReminderEmail = (bill, client, daysLeft) => {
             Dear <strong>${client.representativeName || "Client"}</strong>,
           </p>
           <p style="font-size: 15px; color: #334155; line-height: 1.6; margin: 0 0 20px;">
-            This is a friendly reminder that your <strong>${bill.service.replace(/_/g, " ")}</strong> subscription is expiring soon.
+            This is a friendly reminder that your <strong>${(bill.service || "Subscription").replace(/_/g, " ")}</strong> subscription is expiring soon.
             Please renew your service to avoid any interruption.
           </p>
 
@@ -181,7 +181,7 @@ const getRenewalReminderEmail = (bill, client, daysLeft) => {
             </div>
             <div class="info-item">
               <span class="label">Service</span>
-              <span class="value">${bill.service.replace(/_/g, " ")}</span>
+              <span class="value">${(bill.service || "Subscription").replace(/_/g, " ")}</span>
             </div>
             <div class="info-item">
               <span class="label">Renewal Date</span>

@@ -1,10 +1,48 @@
 const Bill = require("./bill.model");
 const Client = require("../clients/client.model");
 const User = require("../users/user.model");
+const Item = require("../items/item.model");
+const ItemHistory = require("../items/itemHistory.model");
 const { ROLES } = require("../../constants/roles");
 const { generatePdf } = require("../../utils/pdfGenerator");
 const { sendBillEmail } = require("../../utils/email");
 const companyService = require("../company/company.service");
+
+const GST_TYPES = ["igst", "cgst_sgst", "vat", "none"];
+
+const toNumber = (value) => {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : 0;
+};
+
+// Normalize the incoming bill line items, recompute each line amount and drop
+// empty rows.
+const normalizeItems = (items) =>
+  (Array.isArray(items) ? items : [])
+    .map((line) => {
+      const quantity = toNumber(line?.quantity);
+      const rate = toNumber(line?.rate);
+
+      return {
+        item: line?.item || line?.itemId || undefined,
+        itemName: String(line?.itemName || "").trim(),
+        hsnCode: String(line?.hsnCode || "").trim(),
+        units: String(line?.units || "").trim(),
+        quantity,
+        rate,
+        amount: Number((quantity * rate).toFixed(2)),
+        taxRate: toNumber(line?.taxRate),
+        typeOfSupply: line?.typeOfSupply || "Goods",
+        customFields: (Array.isArray(line?.customFields) ? line.customFields : [])
+          .map((field) => ({
+            key: String(field?.key || "").trim(),
+            label: String(field?.label || "").trim(),
+            value: String(field?.value ?? "").trim(),
+          }))
+          .filter((field) => field.key && field.label),
+      };
+    })
+    .filter((line) => line.itemName);
 
 // Generate the invoice PDF. Prefer the frozen snapshot captured when the bill
 // was created; fall back to the current default company + bank for legacy bills.
@@ -110,6 +148,63 @@ const isProformaBillNumber = (billNumber) =>
   typeof billNumber === "string" &&
   billNumber.toUpperCase().startsWith(`${PROFORMA_PREFIX}-`);
 
+// When a bill line changes an item's quantity/rate, keep the master Item in
+// sync (chosen behaviour) and record it in the item history timeline.
+const syncMasterItems = async (items, user) => {
+  await Promise.all(
+    items
+      .filter((line) => line.item)
+      .map(async (line) => {
+        const master = await Item.findById(line.item);
+        if (!master) return;
+
+        const newValue = Number((line.quantity * line.rate).toFixed(2));
+        const changes = [];
+
+        if (toNumber(master.quantity) !== line.quantity) {
+          changes.push({
+            field: "quantity",
+            label: "Quantity",
+            from: master.quantity,
+            to: line.quantity,
+          });
+        }
+        if (toNumber(master.rate) !== line.rate) {
+          changes.push({
+            field: "rate",
+            label: "Rate",
+            from: master.rate,
+            to: line.rate,
+          });
+        }
+        if (toNumber(master.value) !== newValue) {
+          changes.push({
+            field: "value",
+            label: "Value",
+            from: master.value,
+            to: newValue,
+          });
+        }
+
+        if (!changes.length) return;
+
+        master.quantity = line.quantity;
+        master.rate = line.rate;
+        master.value = newValue;
+        await master.save();
+
+        await ItemHistory.create({
+          item: master._id,
+          action: "updated",
+          changes,
+          performedBy: user.id,
+          performedByName: user.name || "",
+          performedByRole: user.role || "",
+        });
+      }),
+  );
+};
+
 const createBill = async (billData, user) => {
   const userId = user.id;
   // Bills created by a superadmin — or by any team member configured as
@@ -122,10 +217,24 @@ const createBill = async (billData, user) => {
     throw new Error("Client not found");
   }
 
-  // Freeze the current default company + its default bank onto the bill so the
-  // invoice always stays linked to this exact data, even if defaults change.
-  const company = await companyService.getDefaultCompany();
-  const bank = await companyService.getDefaultBank(company?._id);
+  // Line items (new model). Fall back to the provided amount for legacy callers.
+  const items = normalizeItems(billData.items);
+  const gstType = GST_TYPES.includes(billData.gstType)
+    ? billData.gstType
+    : "igst";
+  const amount =
+    items.length > 0
+      ? Number(items.reduce((sum, line) => sum + line.amount, 0).toFixed(2))
+      : toNumber(billData.amount);
+
+  // Freeze the selected company + its bank onto the bill so the invoice always
+  // stays linked to this exact data, even if defaults change.
+  const company = billData.companyId
+    ? await companyService.getCompanyById(billData.companyId)
+    : await companyService.getDefaultCompany();
+  const bank = billData.bankId
+    ? await companyService.getBankById(billData.bankId)
+    : await companyService.getDefaultBank(company?._id);
 
   // Auto-approved bills get the Tax Invoice series directly, but they also keep
   // a separate Proforma number so both documents can be downloaded. Everyone
@@ -175,11 +284,11 @@ const createBill = async (billData, user) => {
     proformaNumber,
     client: billData.clientId,
     createdBy: userId,
-    service: billData.service,
-    specifications: billData.specifications,
-    billingDate: billData.billingDate,
-    renewalDate: billData.renewalDate,
-    amount: billData.amount,
+    items,
+    gstType,
+    billingDate: billData.billingDate ? new Date(billData.billingDate) : new Date(),
+    renewalDate: billData.renewalDate ? new Date(billData.renewalDate) : undefined,
+    amount,
     remark: billData.remark || "",
     status: isAutoApproved ? "approved" : "draft",
     parentBill: billData.parentBillId || undefined,
@@ -190,6 +299,9 @@ const createBill = async (billData, user) => {
   });
 
   await bill.save();
+
+  // Keep master items in sync with the billed quantity/rate.
+  await syncMasterItems(items, user);
 
   if (billData.parentBillId) {
     await Bill.findByIdAndUpdate(

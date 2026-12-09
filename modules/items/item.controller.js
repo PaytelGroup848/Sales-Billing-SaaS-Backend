@@ -55,6 +55,42 @@ const getItemHistory = async (req, res) => {
   }
 };
 
+const getItemFields = async (req, res) => {
+  try {
+    const fields = await itemService.getItemFields();
+    return successResponse(res, fields);
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
+};
+
+const createItemField = async (req, res) => {
+  try {
+    const field = await itemService.createItemField(req.body);
+    return successResponse(res, field, "Field created successfully", 201);
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
+};
+
+const updateItemField = async (req, res) => {
+  try {
+    const field = await itemService.updateItemField(req.params.id, req.body);
+    return successResponse(res, field, "Field updated successfully");
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
+};
+
+const deleteItemField = async (req, res) => {
+  try {
+    const result = await itemService.deleteItemField(req.params.id);
+    return successResponse(res, result, "Field deleted successfully");
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
+};
+
 module.exports = {
   getItems,
   getItemById,
@@ -62,4 +98,8 @@ module.exports = {
   updateItem,
   deleteItem,
   getItemHistory,
+  getItemFields,
+  createItemField,
+  updateItemField,
+  deleteItemField,
 };

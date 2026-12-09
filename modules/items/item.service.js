@@ -1,4 +1,5 @@
 const Item = require("./item.model");
+const ItemField = require("./itemField.model");
 const ItemHistory = require("./itemHistory.model");
 const { ROLES } = require("../../constants/roles");
 
@@ -16,6 +17,18 @@ const FIELD_LABELS = {
 };
 
 const TRACKED_FIELDS = Object.keys(FIELD_LABELS);
+
+/* Global custom fields (e.g. "IMEI") ko { key, label, value } shape me normalize karo */
+const normalizeCustomFields = (list) => {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((field) => ({
+      key: String(field?.key || "").trim(),
+      label: String(field?.label || "").trim(),
+      value: String(field?.value ?? "").trim(),
+    }))
+    .filter((field) => field.key && field.label);
+};
 
 const toNumber = (value) => {
   const num = Number(value);
@@ -40,6 +53,7 @@ const buildItemPayload = (data = {}) => {
     taxType: data.taxType === "VAT" ? "VAT" : "GST",
     taxRate: toNumber(data.taxRate),
     typeOfSupply: data.typeOfSupply || "Goods",
+    customFields: normalizeCustomFields(data.customFields),
   };
 };
 
@@ -68,6 +82,24 @@ const buildFieldChanges = (before, after) => {
         label: FIELD_LABELS[field],
         from,
         to,
+      });
+    }
+  });
+
+  /* Global custom fields (e.g. IMEI) ka value-level diff */
+  const beforeCustom = normalizeCustomFields(before.customFields).reduce(
+    (acc, field) => ({ ...acc, [field.key]: field }),
+    {},
+  );
+
+  normalizeCustomFields(after.customFields).forEach((field) => {
+    const from = beforeCustom[field.key]?.value ?? "";
+    if (from !== field.value) {
+      changes.push({
+        field: `custom:${field.key}`,
+        label: field.label,
+        from,
+        to: field.value,
       });
     }
   });
@@ -203,6 +235,72 @@ const getItemHistory = async (itemId) => {
   return history;
 };
 
+/* ----------------- Global item custom fields (e.g. IMEI) ----------------- */
+
+const slugifyKey = (value) =>
+  String(value)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+
+const getItemFields = async () => ItemField.find().sort({ order: 1, createdAt: 1 });
+
+const createItemField = async (data) => {
+  const label = String(data?.label || "").trim();
+  if (!label) {
+    throw new Error("Field name is required");
+  }
+
+  const key = slugifyKey(data?.key || label);
+  if (!key) {
+    throw new Error("Invalid field name");
+  }
+
+  const exists = await ItemField.findOne({ key });
+  if (exists) {
+    throw new Error("Field already exists");
+  }
+
+  const count = await ItemField.countDocuments();
+  return ItemField.create({ key, label, order: count });
+};
+
+const updateItemField = async (id, data) => {
+  const field = await ItemField.findById(id);
+  if (!field) {
+    throw new Error("Field not found");
+  }
+
+  if (data?.label !== undefined) {
+    const label = String(data.label).trim();
+    if (!label) {
+      throw new Error("Field name is required");
+    }
+    field.label = label;
+  }
+
+  if (data?.order !== undefined) {
+    field.order = toNumber(data.order);
+  }
+
+  await field.save();
+  return field;
+};
+
+const deleteItemField = async (id) => {
+  const field = await ItemField.findById(id);
+  if (!field) {
+    throw new Error("Field not found");
+  }
+
+  await ItemField.findByIdAndDelete(id);
+  /* Us field ki values sabhi items se hata do */
+  await Item.updateMany({}, { $pull: { customFields: { key: field.key } } });
+
+  return { message: "Field deleted successfully" };
+};
+
 module.exports = {
   getItems,
   getItemById,
@@ -210,4 +308,8 @@ module.exports = {
   updateItem,
   deleteItem,
   getItemHistory,
+  getItemFields,
+  createItemField,
+  updateItemField,
+  deleteItemField,
 };

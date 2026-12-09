@@ -31,20 +31,6 @@ router.get("/search", async (req, res) => {
       validateStatus: () => true,
     });
 
-    console.log("[HSN] query:", q, "| type:", type);
-    console.log(
-      "[HSN] GST status:",
-      resp.status,
-      "| content-type:",
-      resp.headers["content-type"],
-    );
-    console.log(
-      "[HSN] GST body:",
-      typeof resp.data === "string"
-        ? resp.data.slice(0, 300)
-        : JSON.stringify(resp.data).slice(0, 300),
-    );
-
     if (resp.status !== 200) {
       return res.status(502).json({
         data: [],
@@ -58,7 +44,6 @@ router.get("/search", async (req, res) => {
 
     return res.json({ data: list });
   } catch (err) {
-    console.error("[HSN] error:", err.code || err.message);
     return res
       .status(502)
       .json({ data: [], message: "HSN service unavailable" });

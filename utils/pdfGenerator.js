@@ -11,10 +11,48 @@ const MIME_BY_EXT = {
   ".gif": "image/gif",
 };
 
-// Uploaded company assets are stored under backend/uploads and referenced as
-// "/uploads/...". Convert them to a base64 data URI so puppeteer can embed them.
+// ---------- Helpers ----------
+
+// true only when value is a real, non-empty value
+const has = (v) => {
+  if (v === undefined || v === null) return false;
+  const s = String(v).trim();
+  if (!s) return false;
+  const l = s.toLowerCase();
+  return l !== "undefined" && l !== "null" && l !== "nan";
+};
+
+// escape html so user data can't break the PDF layout
+const esc = (v) =>
+  String(v ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+const fmtDate = (d) => {
+  if (!has(d)) return "";
+  const dt = new Date(d);
+  if (isNaN(dt.getTime())) return "";
+  return dt.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+const round2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
+
+// "State: Delhi | Code: 07" -> only the parts that exist
+const stateLine = (state, code) => {
+  const parts = [];
+  if (has(state)) parts.push(`State: ${esc(state)}`);
+  if (has(code)) parts.push(`Code: ${esc(code)}`);
+  return parts.join(" | ");
+};
+
 const fileToDataUri = (storedPath) => {
-  if (!storedPath) return null;
+  if (!has(storedPath)) return null;
   if (/^https?:\/\//i.test(storedPath) || storedPath.startsWith("data:")) {
     return storedPath;
   }
@@ -33,29 +71,8 @@ const fileToDataUri = (storedPath) => {
   return null;
 };
 
-const getLogoBase64 = (company) => {
-  const fromCompany = fileToDataUri(company?.logo);
-  if (fromCompany) return fromCompany;
+const CTRLBOOKS_LOGO = fileToDataUri("/public/ctrlbooksLogo.png");
 
-  try {
-    const logoPath = path.join(__dirname, "../public/Cloudedata.svg");
-
-    if (fs.existsSync(logoPath)) {
-      const logoBuffer = fs.readFileSync(logoPath);
-      const base64Logo = logoBuffer.toString("base64");
-      return `data:image/svg+xml;base64,${base64Logo}`;
-    } else {
-      console.warn("Logo file not found at:", logoPath);
-
-      return "https://cloudedata.com/Cloudedata.svg";
-    }
-  } catch (error) {
-    console.error("Error reading logo:", error);
-    return "https://cloudedata.com/Cloudedata.svg";
-  }
-};
-
-// HSN codes per service
 const SERVICE_HSN = {
   ERP_ON_CLOUD: "998315",
   CTRLBOOKS: "998315",
@@ -68,9 +85,7 @@ const SERVICE_NAMES = {
   FAIRWOOD: "Fairwood",
 };
 
-const GST_RATE = 18; // 18% GST
-const CGST_RATE = GST_RATE / 2; // 9%
-const SGST_RATE = GST_RATE / 2; // 9%
+const GST_RATE = 18; // default GST % (used only when a line item has NO tax rate)
 const DEFAULT_SELLER_STATE_CODE = "07"; // fallback (Delhi)
 
 const getTaxType = (client, sellerStateCode = DEFAULT_SELLER_STATE_CODE) => {
@@ -160,58 +175,168 @@ const formatINR = (amount) =>
   new Intl.NumberFormat("en-IN", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(amount);
+  }).format(Number(amount) || 0);
 
-// Terms & Conditions are fully dynamic now (stored per company in
-// `company.termsAndConditions`) and rendered on the invoice itself.
-
-// ---------- Generate HTML ----------
+// ---------- HTML ----------
 const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
+  const toPlain = (doc) => {
+    if (!doc) return doc;
+    try {
+      return JSON.parse(JSON.stringify(doc)); // mongoose doc / ObjectId / Date sab plain ho jayenge
+    } catch {
+      return doc;
+    }
+  };
+
+  bill = toPlain(bill);
+  client = toPlain(client);
+  company = toPlain(company);
+  bank = toPlain(bank);
+
   const co = company || {};
+  const cl = client || {};
   const bankInfo = bank || {};
-  const logoUrl = getLogoBase64(co);
+  const logoUrl = fileToDataUri(co.logo);
   const signatureUrl = fileToDataUri(co.signature);
-  const jurisdiction = String(co.state || "").toUpperCase();
-  // A caller may request a specific variant ("proforma" | "tax"); otherwise the
-  // document type follows the bill status (draft => Proforma, else Tax Invoice).
+  const jurisdiction = has(co.state) ? String(co.state).toUpperCase() : "";
+
   const isProforma = options.docType
     ? options.docType === "proforma"
     : bill.status === "draft";
   const isPaid = !isProforma && bill.status === "approved";
-  // Show the number that matches the rendered variant.
+
   const invoiceNumber = isProforma
     ? bill.proformaNumber || bill.billNumber || ""
     : bill.billNumber;
 
-  const baseAmount = parseFloat(bill.amount) || 0;
-  const taxType = getTaxType(client, co.stateCode);
+  const useItems = Array.isArray(bill.items) && bill.items.length > 0;
+  const serviceName = SERVICE_NAMES[bill.service] || bill.service || "Service";
+  const legacySpecs = Array.isArray(bill.specifications)
+    ? bill.specifications
+    : [];
+  const legacyQty =
+    legacySpecs.find((s) => String(s.key).toLowerCase() === "quantity")
+      ?.value || "1";
 
-  const gstAmount =
-    taxType === "none"
-      ? 0
-      : parseFloat(((baseAmount * GST_RATE) / 100).toFixed(2));
-  const cgstAmount =
-    taxType === "cgst_sgst"
-      ? parseFloat(((baseAmount * CGST_RATE) / 100).toFixed(2))
-      : 0;
-  const sgstAmount =
-    taxType === "cgst_sgst"
-      ? parseFloat(((baseAmount * SGST_RATE) / 100).toFixed(2))
-      : 0;
-  const igstAmount = taxType === "igst" ? gstAmount : 0;
-  const totalAmount = parseFloat((baseAmount + gstAmount).toFixed(2));
+  const legacyAmount = parseFloat(bill.amount) || 0;
 
-  const gstRateLabel =
-    taxType === "none"
-      ? "0%"
-      : taxType === "cgst_sgst"
-        ? `${CGST_RATE}%+${SGST_RATE}%`
-        : `${GST_RATE}%`;
+  const lineItems = useItems
+    ? bill.items.map((line) => ({
+        ...line,
+        amount:
+          line.amount ??
+          Number(
+            (Number(line.quantity || 0) * Number(line.rate || 0)).toFixed(2),
+          ),
+      }))
+    : [
+        {
+          itemName: serviceName,
+          hsnCode: SERVICE_HSN[bill.service] || "",
+          units: "No.",
+          quantity: Number(legacyQty) || 1,
+          rate: legacyAmount,
+          amount: legacyAmount,
+          taxRate: GST_RATE,
+          customFields: legacySpecs
+            .filter(
+              (s) =>
+                ![
+                  "quantity",
+                  "amount",
+                  "billing date",
+                  "renewal date",
+                  "billingdate",
+                  "renewaldate",
+                ].includes(String(s.key).toLowerCase().replace(/\s/g, "")),
+            )
+            .map((s) => ({ key: s.key, label: s.key, value: s.value })),
+        },
+      ];
 
-  const hsnCode = SERVICE_HSN[bill.service] || "998315";
-  const serviceName = SERVICE_NAMES[bill.service] || bill.service;
+  // taxable base: bill.amount if present, else sum of lines
+  const linesSum = lineItems.reduce(
+    (sum, l) => sum + (Number(l.amount) || 0),
+    0,
+  );
+  const baseAmount = parseFloat(bill.amount) || round2(linesSum);
 
-  // ---- Tax rows (inside the items table) ----
+  const gstType =
+    useItems && bill.gstType ? bill.gstType : getTaxType(cl, co.stateCode);
+
+  // tax rate of a line. 0% is respected; default only when rate is missing
+  const rateOf = (line) => {
+    const n = Number(line.taxRate);
+    return has(line.taxRate) && !isNaN(n) && n >= 0 ? n : GST_RATE;
+  };
+
+  // ---- Group tax by rate (supports mixed-rate invoices) ----
+  const groupMap = {};
+  lineItems.forEach((line) => {
+    const r = rateOf(line);
+    groupMap[r] = (groupMap[r] || 0) + (Number(line.amount) || 0);
+  });
+
+  const taxGroups = Object.keys(groupMap)
+    .map(Number)
+    .sort((a, b) => a - b)
+    .map((rate) => {
+      const taxable = groupMap[rate];
+      const tax = gstType === "none" ? 0 : round2((taxable * rate) / 100);
+      const cgst = gstType === "cgst_sgst" ? round2(tax / 2) : 0;
+      const sgst = gstType === "cgst_sgst" ? round2(tax - cgst) : 0;
+      return { rate, taxable, tax, cgst, sgst, half: rate / 2 };
+    });
+
+  const gstAmount = round2(taxGroups.reduce((s, g) => s + g.tax, 0));
+  const cgstAmount = round2(taxGroups.reduce((s, g) => s + g.cgst, 0));
+  const sgstAmount = round2(taxGroups.reduce((s, g) => s + g.sgst, 0));
+  const igstAmount = gstType === "igst" ? gstAmount : 0;
+  const vatAmount = gstType === "vat" ? gstAmount : 0;
+  const totalAmount = round2(baseAmount + gstAmount);
+
+  const totalQty = lineItems.reduce(
+    (sum, line) => sum + (Number(line.quantity) || 0),
+    0,
+  );
+
+  const showHsnColumn = lineItems.some((l) => has(l.hsnCode));
+  const stateSuffix = has(co.state) ? ` (${esc(co.state)})` : "";
+
+  // ---- Items table rows ----
+  const itemRowsHTML = lineItems
+    .map((line, index) => {
+      const rate = rateOf(line);
+      const amount = Number(line.amount) || 0;
+      const qty = Number(line.quantity) || 0;
+      const unit = has(line.units) ? esc(line.units) : "No.";
+      const customRows = (
+        Array.isArray(line.customFields) ? line.customFields : []
+      )
+        .filter((field) => has(field.value))
+        .map(
+          (field) =>
+            `<div style="font-size:10px;color:#555;">${has(field.label) ? esc(field.label) + ": " : ""}${esc(field.value)}</div>`,
+        )
+        .join("");
+
+      return `
+      <tr>
+        <td style="border-left:1px solid #aaa;border-right:1px solid #aaa;padding:5px 6px;text-align:center;font-size:11px;">${index + 1}</td>
+        <td style="border-right:1px solid #aaa;padding:5px 6px;">
+       <div style="font-weight:700;font-size:11px;">${esc(line.itemName || line.name || line.item?.name || "")}</div>
+          ${has(line.hsnCode) ? `<div style="font-size:10px;color:#555;">HSN: ${esc(line.hsnCode)}</div>` : ""}
+          ${customRows}
+        </td>
+        <td style="border-right:1px solid #aaa;padding:5px 6px;text-align:center;font-size:11px;">${gstType === "none" ? "-" : rate + "%"}</td>
+        <td style="border-right:1px solid #aaa;padding:5px 6px;text-align:center;font-size:11px;">${qty} ${unit}</td>
+        <td style="border-right:1px solid #aaa;padding:5px 6px;text-align:right;font-size:11px;">${formatINR(line.rate)}</td>
+        <td style="border-right:1px solid #aaa;padding:5px 6px;text-align:center;font-size:11px;">${unit}</td>
+        <td style="border-right:1px solid #aaa;padding:5px 6px;text-align:right;font-weight:700;font-size:11px;">${formatINR(amount)}</td>
+      </tr>`;
+    })
+    .join("");
+
   const makeTaxRow = (label, rate, amount) => `
       <tr>
         <td style="border-left:1px solid #aaa;border-right:1px solid #aaa;border-top:1px solid #aaa;"></td>
@@ -226,227 +351,302 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
       </tr>`;
 
   let taxRowsHTML = "";
-  if (taxType === "igst") {
-    taxRowsHTML = makeTaxRow(
-      `IGST Output-${GST_RATE}% (${co.state})`,
-      GST_RATE,
-      igstAmount,
-    );
-  } else if (taxType === "cgst_sgst") {
-    taxRowsHTML =
-      makeTaxRow(
-        `CGST Output-${CGST_RATE}% (${co.state})`,
-        CGST_RATE,
-        cgstAmount,
-      ) +
-      makeTaxRow(
-        `SGST Output-${SGST_RATE}% (${co.state})`,
-        SGST_RATE,
-        sgstAmount,
+  taxGroups.forEach((g) => {
+    if (gstType === "igst") {
+      taxRowsHTML += makeTaxRow(
+        `IGST Output-${g.rate}%${stateSuffix}`,
+        g.rate,
+        g.tax,
       );
-  }
+    } else if (gstType === "cgst_sgst") {
+      taxRowsHTML +=
+        makeTaxRow(`CGST Output-${g.half}%${stateSuffix}`, g.half, g.cgst) +
+        makeTaxRow(`SGST Output-${g.half}%${stateSuffix}`, g.half, g.sgst);
+    } else if (gstType === "vat") {
+      taxRowsHTML += makeTaxRow(
+        `VAT Output-${g.rate}%${stateSuffix}`,
+        g.rate,
+        g.tax,
+      );
+    }
+  });
 
-  // ---- GST / Tax breakup table ----
-  let taxBreakupTableHTML = "";
-  if (taxType === "none") {
-    taxBreakupTableHTML = `
+  // ---- GST / Tax breakup table (per line item) ----
+  const hsnTh = showHsnColumn ? `<th>HSN/SAC</th>` : "";
+  const breakupHeader =
+    gstType === "none"
+      ? `${hsnTh}<th>Taxable Value (₹)</th><th>Total Amount (₹)</th>`
+      : gstType === "cgst_sgst"
+        ? `${hsnTh}<th>Taxable Value (₹)</th><th>CGST Rate</th><th>CGST Amount (₹)</th><th>SGST Rate</th><th>SGST Amount (₹)</th><th>Total Amount (₹)</th>`
+        : gstType === "vat"
+          ? `${hsnTh}<th>Taxable Value (₹)</th><th>VAT Rate</th><th>VAT Amount (₹)</th><th>Total Amount (₹)</th>`
+          : `${hsnTh}<th>Taxable Value (₹)</th><th>IGST Rate</th><th>IGST Amount (₹)</th><th>Total Amount (₹)</th>`;
+
+  const breakupRows = lineItems
+    .map((line) => {
+      const rate = rateOf(line);
+      const amount = Number(line.amount) || 0;
+      const lineTax = gstType === "none" ? 0 : (amount * rate) / 100;
+      const lineTotal = amount + lineTax;
+      const hsnTd = showHsnColumn
+        ? `<td>${has(line.hsnCode) ? esc(line.hsnCode) : "-"}</td>`
+        : "";
+
+      if (gstType === "none") {
+        return `<tr>${hsnTd}<td>${formatINR(amount)}</td><td><strong>${formatINR(lineTotal)}</strong></td></tr>`;
+      }
+      if (gstType === "cgst_sgst") {
+        const half = rate / 2;
+        return `<tr>${hsnTd}<td>${formatINR(amount)}</td><td>${half}%</td><td>${formatINR(lineTax / 2)}</td><td>${half}%</td><td>${formatINR(lineTax / 2)}</td><td><strong>${formatINR(lineTotal)}</strong></td></tr>`;
+      }
+      return `<tr>${hsnTd}<td>${formatINR(amount)}</td><td>${rate}%</td><td>${formatINR(lineTax)}</td><td><strong>${formatINR(lineTotal)}</strong></td></tr>`;
+    })
+    .join("");
+
+  const taxBreakupTableHTML = `
   <table class="tax-table">
     <thead>
-      <tr>
-        <th>HSN/SAC</th>
-        <th>Taxable Value (₹)</th>
-        <th>Total Amount (₹)</th>
-      </tr>
+      <tr>${breakupHeader}</tr>
     </thead>
     <tbody>
-      <tr>
-        <td>${hsnCode}</td>
-        <td>${formatINR(baseAmount)}</td>
-        <td><strong>${formatINR(totalAmount)}</strong></td>
-      </tr>
+      ${breakupRows}
     </tbody>
   </table>`;
-  } else if (taxType === "cgst_sgst") {
-    taxBreakupTableHTML = `
-  <table class="tax-table">
-    <thead>
-      <tr>
-        <th>HSN/SAC</th>
-        <th>Taxable Value (₹)</th>
-        <th>CGST Rate</th>
-        <th>CGST Amount (₹)</th>
-        <th>SGST Rate</th>
-        <th>SGST Amount (₹)</th>
-        <th>Total Amount (₹)</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td>${hsnCode}</td>
-        <td>${formatINR(baseAmount)}</td>
-        <td>${CGST_RATE}%</td>
-        <td>${formatINR(cgstAmount)}</td>
-        <td>${SGST_RATE}%</td>
-        <td>${formatINR(sgstAmount)}</td>
-        <td><strong>${formatINR(totalAmount)}</strong></td>
-      </tr>
-    </tbody>
-  </table>`;
-  } else {
-    taxBreakupTableHTML = `
-  <table class="tax-table">
-    <thead>
-      <tr>
-        <th>HSN/SAC</th>
-        <th>Taxable Value (₹)</th>
-        <th>IGST Rate</th>
-        <th>IGST Amount (₹)</th>
-        <th>Total Amount (₹)</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td>${hsnCode}</td>
-        <td>${formatINR(baseAmount)}</td>
-        <td>${GST_RATE}%</td>
-        <td>${formatINR(igstAmount)}</td>
-        <td><strong>${formatINR(totalAmount)}</strong></td>
-      </tr>
-    </tbody>
-  </table>`;
-  }
 
   // ---- Amount breakup rows ----
   let taxAmountRowsHTML = "";
-  if (taxType === "igst") {
-    taxAmountRowsHTML = `
+  taxGroups.forEach((g) => {
+    if (gstType === "igst") {
+      taxAmountRowsHTML += `
     <div class="amount-row">
-      <span>IGST @ ${GST_RATE}%</span>
-      <span>₹ ${formatINR(igstAmount)}</span>
+      <span>IGST @ ${g.rate}%</span>
+      <span>₹ ${formatINR(g.tax)}</span>
     </div>`;
-  } else if (taxType === "cgst_sgst") {
-    taxAmountRowsHTML = `
+    } else if (gstType === "cgst_sgst") {
+      taxAmountRowsHTML += `
     <div class="amount-row">
-      <span>CGST @ ${CGST_RATE}%</span>
-      <span>₹ ${formatINR(cgstAmount)}</span>
+      <span>CGST @ ${g.half}%</span>
+      <span>₹ ${formatINR(g.cgst)}</span>
     </div>
     <div class="amount-row">
-      <span>SGST @ ${SGST_RATE}%</span>
-      <span>₹ ${formatINR(sgstAmount)}</span>
+      <span>SGST @ ${g.half}%</span>
+      <span>₹ ${formatINR(g.sgst)}</span>
     </div>`;
-  }
+    } else if (gstType === "vat") {
+      taxAmountRowsHTML += `
+    <div class="amount-row">
+      <span>VAT @ ${g.rate}%</span>
+      <span>₹ ${formatINR(g.tax)}</span>
+    </div>`;
+    }
+  });
 
-  // Build specs rows — exclude Amount, Billing date, Renewal date from table (shown separately)
-  const excludedKeys = [
-    "amount",
-    "billing date",
-    "renewal date",
-    "billingdate",
-    "renewaldate",
-  ];
-  const specRows = bill.specifications
-    .filter(
-      (s) => !excludedKeys.includes(s.key.toLowerCase().replace(/\s/g, "")),
-    )
-    .map(
-      (s) => `
+  // ---- Round off ----
+  const roundedTotal = Math.round(totalAmount);
+  const roundDiff = round2(roundedTotal - totalAmount);
+  const roundOffRowHTML =
+    Math.abs(roundDiff) > 0.001
+      ? `
       <tr>
-        <td style="border:1px solid #ccc;padding:7px 10px;font-size:11px;">${s.key}</td>
-        <td style="border:1px solid #ccc;padding:7px 10px;font-size:11px;">${s.value || "—"}</td>
-      </tr>`,
-    )
-    .join("");
+        <td style="border-left:1px solid #aaa;border-right:1px solid #aaa;"></td>
+        <td style="border-right:1px solid #aaa;padding:3px 6px;text-align:right;font-size:10.5px;color:#333;">Round Off</td>
+        <td style="border-right:1px solid #aaa;"></td>
+        <td style="border-right:1px solid #aaa;"></td>
+        <td style="border-right:1px solid #aaa;"></td>
+        <td style="border-right:1px solid #aaa;"></td>
+        <td style="border-right:1px solid #aaa;padding:3px 6px;text-align:right;font-size:10.5px;">
+          ${(roundDiff >= 0 ? "+" : "") + formatINR(roundDiff)}
+        </td>
+      </tr>`
+      : "";
 
-  // Dynamic Terms & Conditions (per company). Rendered compactly on the
-  // invoice itself; only very long text spills onto a second page.
+  // ---- Company block (every line optional) ----
+  const companyStateLine = stateLine(co.state, co.stateCode);
+  const companyBlockHTML = `
+      ${has(co.name) ? `<div class="company-name-top">${esc(co.name)}</div>` : ""}
+      ${has(co.address) ? `<div>${esc(co.address)}</div>` : ""}
+      ${has(co.gstin) ? `<div>GSTIN: <strong>${esc(co.gstin)}</strong></div>` : ""}
+      ${companyStateLine ? `<div>${companyStateLine}</div>` : ""}
+      ${has(co.cin) ? `<div>CIN: ${esc(co.cin)}</div>` : ""}
+      ${has(co.pan) ? `<div>PAN: ${esc(co.pan)}</div>` : ""}
+      ${has(co.mobile) ? `<div>Mobile: ${esc(co.mobile)}</div>` : ""}
+      ${has(co.email) ? `<div>Email: ${esc(co.email)}</div>` : ""}
+      ${has(co.website) ? `<div>Website: ${esc(co.website)}</div>` : ""}
+      ${has(co.msmeNumber) ? `<div>MSME: ${esc(co.msmeNumber)}</div>` : ""}`;
+
+  // ---- Invoice meta (every block optional) ----
+  const billingDateStr = fmtDate(bill.billingDate);
+  const renewalDateStr = fmtDate(bill.renewalDate);
+
+  const metaBlocks = [];
+  if (has(invoiceNumber)) {
+    metaBlocks.push(
+      `<div style="margin-bottom:6px;"><div class="label-sm">Invoice No.</div><div class="value-md">${esc(invoiceNumber)}</div></div>`,
+    );
+  }
+  if (billingDateStr) {
+    metaBlocks.push(
+      `<div style="margin-bottom:6px;"><div class="label-sm">Billing Date</div><div class="value-md">${billingDateStr}</div></div>`,
+    );
+  }
+  if (renewalDateStr) {
+    metaBlocks.push(
+      `<div style="margin-bottom:6px;"><div class="label-sm">Renewal Date</div><div class="value-md">${renewalDateStr}</div></div>`,
+    );
+  }
+  metaBlocks.push(
+    `<div><div class="label-sm">Items</div><div class="value-md">${lineItems.length}</div></div>`,
+  );
+
+  // ---- Bill To (every line optional) ----
+  const clientStateLine = stateLine(cl.state, cl.stateCode);
+  const buyerName = has(cl.companyName)
+    ? cl.companyName
+    : has(cl.representativeName)
+      ? cl.representativeName
+      : "";
+
+  // ---- Bank details (dynamic rows; whole column hidden when nothing exists) ----
+  const bankRows = [
+    ["Account Holder", bankInfo.accountHolderName],
+    ["Account No.", bankInfo.accountNumber],
+    ["Bank Name", bankInfo.bankName],
+    ["Branch", bankInfo.branchName],
+    ["IFSC Code", bankInfo.ifscCode],
+    ["SWIFT Code", bankInfo.swiftCode],
+  ].filter(([, value]) => has(value));
+
+  const hasBank = bankRows.length > 0;
+  const hasSignature = !!signatureUrl;
+
+  const bankBoxHTML = hasBank
+    ? `
+    <div style="flex:1;border:1px solid #aaa;padding:10px 14px;">
+      <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;letter-spacing:0.4px;margin-bottom:6px;">
+        Company's Bank Details
+      </div>
+      ${bankRows
+        .map(
+          ([label, value]) => `
+      <div style="display:flex;gap:8px;font-size:10.5px;line-height:1.7;">
+        <span style="color:#64748b;font-size:10px;min-width:100px;">${label}</span>
+        <span style="font-weight:600;color:#1e293b;">: ${esc(value)}</span>
+      </div>`,
+        )
+        .join("")}
+    </div>`
+    : "";
+
+  const signatureBoxHTML = hasSignature
+    ? `
+    <div style="${hasBank ? "width:200px;" : "width:200px;margin-left:auto;"}border:1px solid #aaa;padding:10px 14px;display:flex;flex-direction:column;justify-content:space-between;text-align:center;">
+      ${has(co.name) ? `<div style="font-size:10px;color:#334155;font-weight:700;">For ${esc(co.name)}</div>` : "<div></div>"}
+      <div style="padding:6px 0;">
+        <img src="${signatureUrl}" alt="Authorised Signature" style="max-height:50px;max-width:100%;object-fit:contain;" />
+      </div>
+      <div style="font-size:10px;color:#334155;border-top:1px solid #aaa;padding-top:3px;">Authorised Signatory</div>
+    </div>`
+    : "";
+
+  const bankSignatureRowHTML =
+    hasBank || hasSignature
+      ? `
+  <div style="margin-top:8px;display:flex;gap:10px;align-items:stretch;page-break-inside:avoid;">
+    ${bankBoxHTML}
+    ${signatureBoxHTML}
+  </div>`
+      : "";
+
+  // Dynamic Terms & Conditions (per company)
   const termsText = String(co.termsAndConditions || "").trim();
+  const hasTerms = has(termsText);
+
+  const footerParts = [];
+  if (jurisdiction)
+    footerParts.push(
+      `<strong>SUBJECT TO ${esc(jurisdiction)} JURISDICTION</strong>`,
+    );
+
+  const termsSubtitleParts = [
+    `Invoice No: <strong>${esc(bill.billNumber)}</strong>`,
+    has(co.name) ? esc(co.name) : "",
+    has(co.website) ? esc(co.website) : "",
+  ].filter(Boolean);
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8"/>
-  <title>Invoice ${bill.billNumber}</title>
+  <title>Invoice ${esc(bill.billNumber)}</title>
   <style>
     @page { size: A4; margin: 0; }
     * { margin:0; padding:0; box-sizing:border-box; font-family: Arial, sans-serif; }
 
     body { background:#fff; color:#1e293b; }
 
-    /* ===== PAGE 1 ===== */
-    .page {
-      width: 210mm;
-      min-height: 297mm;
-      padding: 5mm 14mm 0mm  14mm;
-      position: relative;
-      page-break-after: always;
-      overflow: visible;
-    }
+  
+  .page {
+  width: 210mm;
+  min-height: 296mm;
+  padding: 5mm 14mm 6mm 14mm;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  page-break-after: always;
+  overflow: visible;
+}
     .page:last-child { page-break-after: avoid; }
 
     .invoice-header {
-  position: relative;
+      position: relative;
+      padding-bottom: 6px;
+      margin-bottom: 5px;
+      min-height: 30px;
+    }
 
-  padding-bottom: 6px;
-  margin-bottom: 5px;
-  min-height: 30px;
-}
-
+ ${
+   logoUrl
+     ? `
 .page::before {
   content: "";
   position: absolute;
-
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%) rotate(-20deg);
-
-  width: 120mm;   /* Adjust as needed */
+  width: 120mm;
   height: 120mm;
-
   background: url("${logoUrl}") no-repeat center;
   background-size: contain;
-
-  opacity: 0.2;      /* 0.02 - 0.08 looks best */
+  opacity: 0.2;
   z-index: 0;
-
   pointer-events: none;
-}
+}`
+     : ""
+ }
 
-/* Everything else should stay above watermark */
-.page > * {
-  position: relative;
-  z-index: 1;
-}
+    /* Everything else should stay above watermark */
+    .page > * {
+      position: relative;
+      z-index: 1;
+    }
 
-.company-logo {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 92px;     
-  height: auto;
-}
+    .company-logo {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 92px;
+      height: auto;
+    }
 
-.invoice-title {
-  text-align: center;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  color: #1e293b;
-  line-height: 42px; /* Vertically align with logo */
-}
-
-    /* Header */
-  /*  .invoice-title {
-      text-align:center;
-      font-size:15px;
-      font-weight:700;
-      letter-spacing:1px;
-      text-transform:uppercase;
-      color:#1e293b;
-      margin-bottom:8px;
-      padding-bottom:6px;
-      border-bottom:2px solid #1e293b;
-    } */
+    .invoice-title {
+      text-align: center;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: #1e293b;
+      line-height: 42px;
+    }
 
     /* Top info grid */
     .top-grid {
@@ -504,34 +704,6 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
       color:#1e293b;
     }
 
-    /* Service + Specs Table */
-    .specs-table {
-      width:100%;
-      border-collapse:collapse;
-      margin-top:8px;
-      font-size:11px;
-    }
-    .specs-table thead tr {
-      background:#f1f5f9;
-    }
-    .specs-table th {
-      border:1px solid #ccc;
-      padding:7px 10px;
-      text-align:left;
-      font-size:10px;
-      font-weight:700;
-      color:#475569;
-      text-transform:uppercase;
-      letter-spacing:0.3px;
-    }
-    .specs-table td {
-      border:1px solid #ccc;
-      padding:7px 10px;
-      font-size:11px;
-      color:#1e293b;
-    }
-    .specs-table tr:nth-child(even) td { background:#f8fafc; }
-
     /* Amount section */
     .amount-box {
       border:1px solid #ccc;
@@ -551,12 +723,6 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
       color:#000000;
       font-weight:700;
       font-size:12px;
-    }
-    .amount-row.words-row {
-      font-size:10.5px;
-      font-style:italic;
-      color:#475569;
-      background:#f8fafc;
     }
 
     /* Tax table */
@@ -583,61 +749,6 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
       color:#1e293b;
     }
 
-    /* Bank Details */
-    .bank-section {
-      margin-top:8px;
-      border:1px solid #ccc;
-      padding:8px 10px;
-      font-size:10.5px;
-      line-height:1.7;
-    }
-    .bank-grid {
-      display:grid;
-      grid-template-columns:160px 1fr;
-      gap:2px 8px;
-      font-size:10.5px;
-    }
-    .bank-key { color:#64748b; font-size:10px; }
-    .bank-val { font-weight:600; color:#1e293b; }
-
-    /* Signature row */
-    .sig-row {
-      display:flex;
-      justify-content:space-between;
-      margin-top:10px;
-      font-size:10.5px;
-    }
-    .sig-box {
-      text-align:center;
-      width:180px;
-    }
-  
-
-    /* Footer p1 */
-  .page1-footer {
-  position: absolute;
-  left: 14mm;
-  right: 14mm;
-  bottom: 10mm;
-
-  padding-top: 8px;
-  border-top: 1px solid #e2e8f0;
-  font-size: 9.5px;
-  color: #94a3b8;
-  text-align: center;
-  line-height: 1.5;
-}
-
-    /* ===== PAGE 2 - Terms ===== */
-    .terms-page {
-      width:210mm;
-      height:297mm;
-      padding:14mm 14mm 14mm 14mm;
-      position: relative;
-      overflow: hidden;
-  page-break-after: avoid;
-  box-sizing: border-box;
-    }
     .terms-title {
       font-size:12px;
       font-weight:700;
@@ -647,58 +758,17 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
       margin-bottom:2px;
       padding-bottom:4px;
       margin-top:7px;
-     border-bottom:1px solid #D5D5D5
-; 
+      border-bottom:1px solid #D5D5D5;
     }
     .terms-subtitle {
       font-size:10px;
       color:#64748b;
       margin-bottom:8px;
     }
-
-    .terms-page::before {
-  content: "";
-  position: absolute;
-
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%) rotate(-20deg);
-
-  width: 120mm;
-  height: 120mm;
-
-  background: url("${logoUrl}") no-repeat center;
-  background-size: contain;
-
-  opacity: 0.2;
-  z-index: 0;
-
-  pointer-events: none;
-}
-
-.terms-page > * {
-  position: relative;
-  z-index: 1;
-}
-
-  .terms-footer {
-  position: absolute;
-  left: 14mm;
-  right: 14mm;
-  bottom: 4mm;
-
-  padding-top: 10px;
-  border-top: 1px solid #e2e8f0;
-  font-size: 9.5px;
-  color: #64748b;
-  text-align: center;
-  line-height: 1.6;
-}
   </style>
 </head>
 <body>
 
-<!-- ==================== PAGE 1: INVOICE ==================== -->
 <div class="page">
 
   ${
@@ -708,7 +778,7 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
     position: absolute;
     top: 12%;
     left: 80%;
-     transform: translate(-50%, -50%) ;
+    transform: translate(-50%, -50%);
     z-index: 10;
     pointer-events: none;
     border: 5px solid #4CAF50;
@@ -723,135 +793,53 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
       : ""
   }
 
-     <div class="invoice-header">
-    <img
-      class="company-logo"
-      src="${logoUrl}"
-      alt="CloudeData Logo"
-    />
-    
-
-    <div class="invoice-title"> ${isProforma ? "Proforma Invoice" : "Tax Invoice"}</div>
+  <div class="invoice-header">
+  ${logoUrl ? `<img class="company-logo" src="${logoUrl}" alt="${esc(co.name || "Logo")}" />` : ""}
+    <div class="invoice-title">${isProforma ? "Proforma Invoice" : "Tax Invoice"}</div>
   </div>
 
   <!-- Top grid: Company info + Invoice details -->
   <div class="top-grid">
-    <!-- Left: Company -->
     <div class="cell border-right border-bottom">
-      <div class="company-name-top">${co.name || ""}</div>
-      <div>${co.address || ""}</div>
-      ${co.gstin ? `<div>GSTIN: <strong>${co.gstin}</strong></div>` : ""}
-      <div>State: ${co.state || ""} | Code: ${co.stateCode || ""}</div>
-      ${co.cin ? `<div>CIN: ${co.cin}</div>` : ""}
-      ${co.pan ? `<div>PAN: ${co.pan}</div>` : ""}
-      ${co.mobile ? `<div>Mobile: ${co.mobile}</div>` : ""}
-      <div>Email: ${co.email || ""}</div>
-      ${co.website ? `<div>Website: ${co.website}</div>` : ""}
-      ${co.msmeNumber ? `<div>MSME: ${co.msmeNumber}</div>` : ""}
+      ${companyBlockHTML}
     </div>
-    <!-- Right: Invoice meta -->
     <div class="cell border-bottom">
-      <div style="margin-bottom:6px;">
-        <div class="label-sm">Invoice No.</div>
-        <div class="value-md">${invoiceNumber}</div>
-      </div>
-      <div style="margin-bottom:6px;">
-        <div class="label-sm">Billing Date</div>
-        <div class="value-md">${new Date(bill.billingDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</div>
-      </div>
-      <div style="margin-bottom:6px;">
-        <div class="label-sm">Renewal Date</div>
-        <div class="value-md">${new Date(bill.renewalDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</div>
-      </div>
-      <div>
-        <div class="label-sm">Service</div>
-        <div class="value-md">${serviceName}</div>
-      </div>
+      ${metaBlocks.join("")}
     </div>
   </div>
 
   <!-- Bill To -->
   <div class="bill-to-section">
     <div class="section-head">Bill To</div>
-    <div class="buyer-name">${client.companyName}</div>
-    <div>Representative: <strong>${client.representativeName}</strong></div>
-    ${client.phone ? `<div>Phone: ${client.phone}</div>` : ""}
-    ${client.email ? `<div>Email: ${client.email}</div>` : ""}
-    ${client.gstNumber ? `<div>GSTIN: <strong>${client.gstNumber}</strong></div>` : ""}
-      ${client.state ? `<div>State: ${client?.state} | Code: ${client?.stateCode}</div>` : ""}
-          ${client.address ? `<div>Address: ${client.address}</div>` : ""}
-      ${client.country ? `<div>Country: <strong>${client.country}</strong></div>` : ""}
-
+    ${has(buyerName) ? `<div class="buyer-name">${esc(buyerName)}</div>` : ""}
+    ${has(cl.representativeName) && has(cl.companyName) ? `<div>Representative: <strong>${esc(cl.representativeName)}</strong></div>` : ""}
+    ${has(cl.phone) ? `<div>Phone: ${esc(cl.phone)}</div>` : ""}
+    ${has(cl.email) ? `<div>Email: ${esc(cl.email)}</div>` : ""}
+    ${has(cl.gstNumber) ? `<div>GSTIN: <strong>${esc(cl.gstNumber)}</strong></div>` : ""}
+    ${clientStateLine ? `<div>${clientStateLine}</div>` : ""}
+    ${has(cl.address) ? `<div>Address: ${esc(cl.address)}</div>` : ""}
+    ${has(cl.country) ? `<div>Country: <strong>${esc(cl.country)}</strong></div>` : ""}
   </div>
 
-  <!-- Specifications Table -->
-
+  <!-- Items Table -->
   <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:11px;">
     <thead>
       <tr style="background:#F1F5F9;">
         <th style="border:1px solid #aaa;padding:5px 6px;text-align:center;width:5%;font-size:10px;">Sl<br>No.</th>
-        <th style="border:1px solid #aaa;padding:5px 6px;text-align:center;width:36%;font-size:10px;">Description of<br>Services</th>
-        <th style="border:1px solid #aaa;padding:5px 6px;text-align:center;width:7%;font-size:10px;">GST<br>Rate</th>
-        <th style="border:1px solid #aaa;padding:5px 6px;text-align:center;width:10%;font-size:10px;">Quantity</th>
-        <th style="border:1px solid #aaa;padding:5px 6px;text-align:right;width:12%;font-size:10px;">Rate</th>
-        <th style="border:1px solid #aaa;padding:5px 6px;text-align:center;width:6%;font-size:10px;">per</th>
+        <th style="border:1px solid #aaa;padding:5px 6px;text-align:center;width:34%;font-size:10px;">Description</th>
+        <th style="border:1px solid #aaa;padding:5px 6px;text-align:center;width:8%;font-size:10px;">${gstType === "vat" ? "VAT" : "GST"}<br>Rate</th>
+        <th style="border:1px solid #aaa;padding:5px 6px;text-align:center;width:11%;font-size:10px;">Quantity</th>
+        <th style="border:1px solid #aaa;padding:5px 6px;text-align:right;width:13%;font-size:10px;">Rate</th>
+        <th style="border:1px solid #aaa;padding:5px 6px;text-align:center;width:7%;font-size:10px;">per</th>
         <th style="border:1px solid #aaa;padding:5px 6px;text-align:right;width:14%;font-size:10px;">Amount</th>
       </tr>
     </thead>
     <tbody>
 
-      <!-- Row 1: Main service — bold -->
-      <tr>
-        <td style="border-left:1px solid #aaa;border-right:1px solid #aaa;padding:5px 6px;text-align:center;font-size:11px;">1</td>
-        <td style="border-right:1px solid #aaa;padding:5px 6px;">
-          <div style="font-weight:700;font-size:11px;">${serviceName}</div>
-          <div style="font-size:10px;color:#555;">From ${new Date(bill.billingDate).toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" })} to ${new Date(bill.renewalDate).toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" })}</div>
-        </td>
-        <td style="border-right:1px solid #aaa;padding:5px 6px;text-align:center;font-size:11px;">${gstRateLabel}</td>
-        <td style="border-right:1px solid #aaa;padding:5px 6px;text-align:center;font-size:11px;">
-          ${(() => {
-            const qSpec = bill.specifications.find(
-              (s) => s.key.toLowerCase() === "quantity",
-            );
-            return qSpec ? qSpec.value + " No." : "1 No.";
-          })()}
-        </td>
-        <td style="border-right:1px solid #aaa;padding:5px 6px;text-align:right;font-size:11px;">${formatINR(baseAmount)}</td>
-        <td style="border-right:1px solid #aaa;padding:5px 6px;text-align:center;font-size:11px;">No.</td>
-        <td style="border-right:1px solid #aaa;padding:5px 6px;text-align:right;font-weight:700;font-size:11px;">${formatINR(baseAmount)}</td>
-      </tr>
+      ${itemRowsHTML}
 
-      <!-- Sub-rows: specs (exclude qty, amount, dates) — indented, no border between them -->
-      ${bill.specifications
-        .filter(
-          (s) =>
-            ![
-              "quantity",
-              "amount",
-              "billing date",
-              "renewal date",
-              "billingdate",
-              "renewaldate",
-            ].includes(s.key.toLowerCase().replace(/\s/g, "")),
-        )
-        .map(
-          (s) => `
-        <tr >
-          <td style="border-left:1px solid #aaa;border-right:1px solid #aaa;padding:3px 6px;"></td>
-          <td style="border-right:1px solid #aaa;padding:3px 6px 3px 18px;font-size:10.5px;color:#333;">
-            ${s.key}${s.value ? " - " + s.value : ""}
-          </td>
-          <td style="border-right:1px solid #aaa;"></td>
-          <td style="border-right:1px solid #aaa;"></td>
-          <td style="border-right:1px solid #aaa;"></td>
-          <td style="border-right:1px solid #aaa;"></td>
-          <td style="border-right:1px solid #aaa;"></td>
-        </tr>`,
-        )
-        .join("")}
-
-      <!-- Empty filler rows to push IGST down (like Tally) -->
-      ${Array(6)
+      <!-- Empty filler rows to push tax down (like Tally) -->
+      ${Array(4)
         .fill(
           `
         <tr style="height:18px;">
@@ -866,25 +854,9 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
         )
         .join("")}
 
-      <!-- Tax row(s) -->
       ${taxRowsHTML}
 
-      <!-- Round Off row -->
-      <tr>
-        <td style="border-left:1px solid #aaa;border-right:1px solid #aaa;"></td>
-        <td style="border-right:1px solid #aaa;padding:3px 6px;text-align:right;font-size:10.5px;color:#333;">Round Off</td>
-        <td style="border-right:1px solid #aaa;"></td>
-        <td style="border-right:1px solid #aaa;"></td>
-        <td style="border-right:1px solid #aaa;"></td>
-        <td style="border-right:1px solid #aaa;"></td>
-        <td style="border-right:1px solid #aaa;padding:3px 6px;text-align:right;font-size:10.5px;">
-          ${(() => {
-            const rounded = Math.round(totalAmount);
-            const diff = rounded - totalAmount;
-            return (diff >= 0 ? "+" : "") + formatINR(diff);
-          })()}
-        </td>
-      </tr>
+      ${roundOffRowHTML}
 
       <!-- Total row -->
       <tr style="background:#F1F5F9;border-top:2px solid #aaa;">
@@ -892,34 +864,29 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
         <td style="border:1px solid #aaa;padding:6px;font-weight:700;font-size:11px;">Total</td>
         <td style="border:1px solid #aaa;"></td>
         <td style="border:1px solid #aaa;padding:6px;text-align:center;font-weight:700;font-size:11px;">
-          ${(() => {
-            const qSpec = bill.specifications.find(
-              (s) => s.key.toLowerCase() === "quantity",
-            );
-            return qSpec ? qSpec.value + " No." : "1 No.";
-          })()}
+          ${totalQty} ${has(lineItems[0]?.units) ? esc(lineItems[0].units) : "No."}
         </td>
         <td style="border:1px solid #aaa;"></td>
         <td style="border:1px solid #aaa;"></td>
-        <td style="border:1px solid #aaa;padding:6px;text-align:right;font-weight:700;font-size:12px;">₹ ${formatINR(Math.round(totalAmount))}</td>
+        <td style="border:1px solid #aaa;padding:6px;text-align:right;font-weight:700;font-size:12px;">₹ ${formatINR(roundedTotal)}</td>
       </tr>
 
     </tbody>
   </table>
 
-  <!-- Amount in Words row (below table, Tally style) -->
+  <!-- Amount in Words -->
   <div style="border:1px solid #aaa;border-top:none;display:flex;justify-content:space-between;padding:5px 8px;font-size:10.5px;background:#F1F5F9;">
-    <span><strong>Amount Chargeable (in words):</strong> &nbsp; INR ${amountInWords(Math.round(totalAmount))}</span>
+    <span><strong>Amount Chargeable (in words):</strong> &nbsp;  ${amountInWords(roundedTotal)}</span>
     <span style="color:#555;font-style:italic;">E. &amp; O.E.</span>
   </div>
 
-  <!-- GST / Tax Breakup Table -->
+  <!-- Tax Breakup Table -->
   ${taxBreakupTableHTML}
 
   <!-- Amount Breakup Box -->
   <div class="amount-box" style="margin-top:0;">
     <div class="amount-row">
-      <span>Taxable Amount (Before GST)</span>
+      <span>Taxable Amount${gstType === "none" ? "" : gstType === "vat" ? " (Before VAT)" : " (Before GST)"}</span>
       <span>₹ ${formatINR(baseAmount)}</span>
     </div>
     ${taxAmountRowsHTML}
@@ -929,77 +896,26 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
     </div>
   </div>
 
-<!-- Bank Details + Signature -->
-
-<!-- Bank Details -->
-${
-  bankInfo.bankName
-    ? `
-<div style="margin-top:8px;border:1px solid #aaa;padding:10px 14px;page-break-inside:avoid;">
-  <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;letter-spacing:0.4px;margin-bottom:6px;">
-    Company's Bank Details
-  </div>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 20px;font-size:10.5px;">
-    <div style="display:flex;gap:8px;">
-      <span style="color:#64748b;font-size:10px;min-width:100px;">Account Holder</span>
-      <span style="font-weight:600;color:#1e293b;">: ${bankInfo.accountHolderName || ""}</span>
-    </div>
-    <div style="display:flex;gap:8px;">
-      <span style="color:#64748b;font-size:10px;min-width:100px;">Account No.</span>
-      <span style="font-weight:600;color:#1e293b;">: ${bankInfo.accountNumber || ""}</span>
-    </div>
-    <div style="display:flex;gap:8px;">
-      <span style="color:#64748b;font-size:10px;min-width:100px;">Bank Name</span>
-      <span style="font-weight:600;color:#1e293b;">: ${bankInfo.bankName || ""}</span>
-    </div>
-    <div style="display:flex;gap:8px;">
-      <span style="color:#64748b;font-size:10px;min-width:100px;">Branch</span>
-      <span style="font-weight:600;color:#1e293b;">: ${bankInfo.branchName || "-"}</span>
-    </div>
-    <div style="display:flex;gap:8px;">
-      <span style="color:#64748b;font-size:10px;min-width:100px;">IFSC Code</span>
-      <span style="font-weight:600;color:#1e293b;">: ${bankInfo.ifscCode || ""}</span>
-    </div>
-    ${
-      bankInfo.swiftCode
-        ? `<div style="display:flex;gap:8px;">
-      <span style="color:#64748b;font-size:10px;min-width:100px;">SWIFT Code</span>
-      <span style="font-weight:600;color:#1e293b;">: ${bankInfo.swiftCode}</span>
-    </div>`
-        : ""
-    }
-  </div>
-</div>`
-    : ""
-}
-
-${
-  signatureUrl
-    ? `
-<div style="margin-top:10px;text-align:right;">
-  <img src="${signatureUrl}" alt="Authorised Signature" style="height:50px;object-fit:contain;" />
-  <div style="font-size:10px;color:#334155;border-top:1px solid #aaa;display:inline-block;padding-top:3px;min-width:140px;">Authorised Signatory</div>
-</div>`
-    : ""
-}
+  <!-- Bank Details (left) + Signature (right) -->
+  ${bankSignatureRowHTML}
 
   ${
-    termsText
+    hasTerms
       ? `
- <div class="terms-title">Terms &amp; Conditions</div>
-  <div class="terms-subtitle">
-    Invoice No: <strong>${bill.billNumber}</strong> &nbsp;|&nbsp;
-    ${co.name || ""} &nbsp;|&nbsp;
-    ${co.website || ""}
-  </div>
-  <div style="font-size:10px;color:#334155;line-height:1.5;white-space:pre-wrap;">${termsText}</div>`
+  <div class="terms-title">Terms &amp; Conditions</div>
+  <div class="terms-subtitle">${termsSubtitleParts.join(" &nbsp;|&nbsp; ")}</div>
+  <div style="font-size:10px;color:#334155;line-height:1.5;white-space:pre-wrap;">${esc(termsText)}</div>`
       : ""
   }
 
   <!-- Page Footer -->
- <div class="page1-footer" style="position:static;padding-top:8px;border-top:1px solid #e2e8f0;font-size:9.5px;color:#94a3b8;text-align:center;line-height:1.5; page-break-inside:avoid;">
-    <strong>SUBJECT TO ${jurisdiction} JURISDICTION</strong> &nbsp;|&nbsp;
-    This is a System Generated Invoice
+<div style="margin-top:auto;padding-top:8px;border-top:1px solid #e2e8f0;font-size:9.5px;color:#94a3b8;text-align:center;line-height:1.5;page-break-inside:avoid;">
+  <div>${footerParts.join(" &nbsp;|&nbsp; ")}</div>
+  <div style="margin-top:5px;display:flex;align-items:center;justify-content:center;gap:5px;">
+    <span>This invoice is generated by</span>
+    ${CTRLBOOKS_LOGO ? `<img src="${CTRLBOOKS_LOGO}" alt="CtrlBooks" style="height:14px;width:auto;object-fit:contain;" />` : ""}
+    <a href="https://www.ctrlbooks.com" style="color:#475569;font-weight:700;text-decoration:none;">www.ctrlbooks.com</a>
+    <span>software</span>
   </div>
 </div>
 
@@ -1008,26 +924,37 @@ ${
 };
 
 // ---------- Main export ----------
-const generatePdf = async (bill, client, company = {}, bank = {}, options = {}) => {
+
+const generatePdf = async (
+  bill,
+  client,
+  company = {},
+  bank = {},
+  options = {},
+) => {
   console.log(`Generating PDF for bill: ${bill.billNumber}`);
 
   let browser = null;
+
   try {
     browser = await puppeteer.launch({
-      headless: "new",
+      headless: true,
       args: [
         "--no-sandbox",
         "--disable-setuid-sandbox",
         "--disable-dev-shm-usage",
         "--disable-gpu",
-        "--no-zygote",
-        "--single-process",
-        "--disable-web-security",
-        "--disable-features=IsolateOrigins",
       ],
+      timeout: 30000,
+      protocolTimeout: 120000,
+    });
+
+    browser.on("disconnected", () => {
+      console.error("Puppeteer browser disconnected unexpectedly");
     });
 
     const page = await browser.newPage();
+
     await page.setViewport({
       width: 1200,
       height: 1600,
@@ -1037,49 +964,69 @@ const generatePdf = async (bill, client, company = {}, bank = {}, options = {}) 
     const html = generateHTML(bill, client, company, bank, options);
 
     console.log("Setting HTML content...");
+
     await page.setContent(html, {
       waitUntil: "domcontentloaded",
-      timeout: 15000,
+      timeout: 30000,
     });
 
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    // Wait for fonts and images before generating PDF
+    await page.evaluate(async () => {
+      await document.fonts.ready;
 
+      await Promise.all(
+        Array.from(document.images).map((img) => img.decode().catch(() => {})),
+      );
+    });
+
+    console.log("HTML rendered successfully");
     console.log("Generating PDF...");
+
     const pdfBuffer = await page.pdf({
       format: "A4",
       printBackground: true,
       preferCSSPageSize: true,
-      margin: {
-        top: "20px",
-        bottom: "20px",
-        left: "20px",
-        right: "20px",
-      },
       displayHeaderFooter: false,
       landscape: false,
     });
+
+    if (!pdfBuffer || pdfBuffer.length === 0) {
+      throw new Error("Generated PDF is empty");
+    }
 
     console.log(
       `PDF generated successfully. Size: ${(pdfBuffer.length / 1024).toFixed(2)} KB`,
     );
 
-    // Save PDF for debugging (optional)
-    const debugName = `${options.docType ? `${options.docType}-` : ""}${bill.billNumber}.pdf`;
-    const debugPath = path.join(__dirname, "debug", debugName);
-    if (!fs.existsSync(path.dirname(debugPath))) {
-      fs.mkdirSync(path.dirname(debugPath), { recursive: true });
+    // Save debug PDF (only outside production)
+    if (process.env.NODE_ENV !== "production") {
+      try {
+        const debugName = `${
+          options.docType ? `${options.docType}-` : ""
+        }${bill.billNumber}.pdf`;
+        const debugPath = path.join(__dirname, "debug", debugName);
+        fs.mkdirSync(path.dirname(debugPath), { recursive: true });
+        fs.writeFileSync(debugPath, pdfBuffer);
+        console.log(`Debug PDF saved: ${debugPath}`);
+      } catch (debugErr) {
+        console.warn("Could not save debug PDF:", debugErr.message);
+      }
     }
-    fs.writeFileSync(debugPath, pdfBuffer);
-    console.log(`Debug PDF saved: ${debugPath}`);
 
     return Buffer.from(pdfBuffer);
   } catch (error) {
-    console.error("Error generating PDF:", error);
+    console.error("PDF Generation Failed:", error);
     throw new Error(`Failed to generate PDF: ${error.message}`);
   } finally {
     if (browser) {
-      await browser.close();
+      try {
+        await browser.close();
+        console.log("Puppeteer browser closed");
+      } catch (closeError) {
+        console.error("Error closing Puppeteer browser:", closeError.message);
+      }
     }
   }
 };
+
 module.exports = { generatePdf };

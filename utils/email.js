@@ -511,7 +511,7 @@ const sendRenewalReminder = async (bill, client, daysLeft) => {
     if (!client.email) throw new Error("Client email is required");
     if (!daysLeft && daysLeft !== 0) throw new Error("Days left is required");
 
-    const subject = `⚠️ Renewal Reminder: ${bill.service.replace(/_/g, " ")} - ${daysLeft} days left`;
+    const subject = `⚠️ Renewal Reminder: ${(bill.service || "Subscription").replace(/_/g, " ")} - ${daysLeft} days left`;
 
     const htmlContent = getRenewalReminderEmail(bill, client, daysLeft);
 

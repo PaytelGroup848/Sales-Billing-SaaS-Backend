@@ -53,6 +53,11 @@ const getDefaultCompany = async () =>
 // default company to read tax state and preview details.
 const getCompany = getDefaultCompany;
 
+const getCompanyById = async (id) => {
+  if (!id) return null;
+  return Company.findById(id);
+};
+
 const createCompany = async (data) => {
   const count = await Company.countDocuments();
   const isDefault = data.isDefault === true || count === 0;
@@ -130,6 +135,11 @@ const getDefaultBank = async (companyId) => {
   );
 };
 
+const getBankById = async (id) => {
+  if (!id) return null;
+  return Bank.findById(id);
+};
+
 const createBank = async (companyId, data) => {
   if (!companyId) {
     throw new Error("Company is required");
@@ -198,11 +208,13 @@ module.exports = {
   getCompany,
   getCompanies,
   getDefaultCompany,
+  getCompanyById,
   createCompany,
   updateCompany,
   deleteCompany,
   getBanks,
   getDefaultBank,
+  getBankById,
   createBank,
   updateBank,
   deleteBank,
