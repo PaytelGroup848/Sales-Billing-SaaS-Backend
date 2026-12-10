@@ -1,5 +1,5 @@
-const User = require('./user.model');
-const { ROLES } = require('../../constants/roles');
+const User = require("./user.model");
+const { ROLES } = require("../../constants/roles");
 
 const createUser = async (userData, currentUser) => {
   // Master admin can create Superadmins, but nobody else can
@@ -10,16 +10,16 @@ const createUser = async (userData, currentUser) => {
     throw new Error("Only Master Admin can create Superadmins");
   }
 
+  const existingUser = await User.findOne({ email: userData.email });
+  if (existingUser) throw new Error("User with this email already exists");
+
   // Superadmins cannot be created randomly via API if not master admin
   if (
     userData.role === ROLES.SUPERADMIN &&
     currentUser.role === ROLES.MASTER_ADMIN
   ) {
-    userData.tenantId = null; // Ye khud ek tenant hoga, jiska ID baad me set hoga
+    userData.tenantId = null; // Ye khud ek tenant hoga
   }
-
-  const existingUser = await User.findOne({ email: userData.email });
-  if (existingUser) throw new Error("User with this email already exists");
 
   // Agar superadmin apni team bana raha hai, toh tenantId usika hoga
   if (currentUser.role === ROLES.SUPERADMIN) {
@@ -42,12 +42,9 @@ const getUsers = async (query, currentUser) => {
   const { page = 1, limit = 10, search, role } = query;
   const filter = {};
 
-
   if (currentUser.role !== ROLES.MASTER_ADMIN) {
-    
     filter.tenantId = currentUser.tenantId || currentUser.id;
   }
-
 
   if (search) {
     filter.$or = [
@@ -72,51 +69,76 @@ const getUsers = async (query, currentUser) => {
   };
 };
 
-const updateUser = async (id, updateData) => {
-  const user = await User.findById(id);
-  if (!user) {
-    throw new Error('User not found');
+const updateUser = async (id, updateData, currentUser) => {
+
+  const query = { _id: id };
+  if (currentUser.role !== ROLES.MASTER_ADMIN) {
+    query.tenantId = currentUser.tenantId || currentUser.id;
   }
 
-  const updatedUser = await User.findByIdAndUpdate(id, updateData, { new: true });
+  const user = await User.findOne(query);
+  if (!user) {
+    throw new Error("User not found or unauthorized to update");
+  }
+
+  const updatedUser = await User.findByIdAndUpdate(id, updateData, {
+    new: true,
+  });
   return updatedUser;
 };
 
-const changeUserPassword = async (id, newPassword) => {
-  const user = await User.findById(id);
+const changeUserPassword = async (id, newPassword, currentUser) => {
+
+  const query = { _id: id };
+  if (currentUser.role !== ROLES.MASTER_ADMIN) {
+    query.tenantId = currentUser.tenantId || currentUser.id;
+  }
+
+  const user = await User.findOne(query);
   if (!user) {
-    throw new Error('User not found');
+    throw new Error("User not found or unauthorized");
   }
 
   if (!newPassword || newPassword.trim().length < 6) {
-    throw new Error('Password must be at least 6 characters long');
+    throw new Error("Password must be at least 6 characters long");
   }
 
-  // set password and save so the pre-save hook hashes it
   user.password = newPassword.trim();
   await user.save();
 
   return user;
 };
 
-const deleteUser = async (id, currentUserId) => {
-  if (id === currentUserId) {
-    throw new Error('Superadmin cannot delete themselves');
+const deleteUser = async (id, currentUser) => {
+  if (id === currentUser.id) {
+    throw new Error("Cannot delete yourself");
   }
 
-  const user = await User.findById(id);
+
+  const query = { _id: id };
+  if (currentUser.role !== ROLES.MASTER_ADMIN) {
+    query.tenantId = currentUser.tenantId || currentUser.id;
+  }
+
+  const user = await User.findOne(query);
   if (!user) {
-    throw new Error('User not found');
+    throw new Error("User not found or unauthorized to delete");
   }
 
   await User.findByIdAndDelete(id);
-  return { message: 'User deleted successfully' };
+  return { message: "User deleted successfully" };
 };
 
-const toggleUserStatus = async (id) => {
-  const user = await User.findById(id);
+const toggleUserStatus = async (id, currentUser) => {
+
+  const query = { _id: id };
+  if (currentUser.role !== ROLES.MASTER_ADMIN) {
+    query.tenantId = currentUser.tenantId || currentUser.id;
+  }
+
+  const user = await User.findOne(query);
   if (!user) {
-    throw new Error('User not found');
+    throw new Error("User not found or unauthorized");
   }
 
   user.isActive = !user.isActive;
@@ -124,4 +146,11 @@ const toggleUserStatus = async (id) => {
   return user;
 };
 
-module.exports = { createUser, getUsers, updateUser, changeUserPassword, deleteUser, toggleUserStatus };
+module.exports = {
+  createUser,
+  getUsers,
+  updateUser,
+  changeUserPassword,
+  deleteUser,
+  toggleUserStatus,
+};

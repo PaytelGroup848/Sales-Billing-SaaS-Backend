@@ -6,7 +6,6 @@ const { ROLES } = require("../../constants/roles");
 
 const createClient = async (req, res) => {
   try {
-
     const client = await clientService.createClient(req.body, req.user);
     return successResponse(res, client, "Client created successfully", 201);
   } catch (error) {
@@ -39,7 +38,6 @@ const checkClientDuplicate = async (req, res) => {
 
 const getClientById = async (req, res) => {
   try {
-
     const client = await clientService.getClientById(req.params.id, req.user);
     return successResponse(res, client);
   } catch (error) {
@@ -62,6 +60,7 @@ const updateClient = async (req, res) => {
 
 const deleteClient = async (req, res) => {
   try {
+    // 👈 req.user pass kiya
     const result = await clientService.deleteClient(req.params.id, req.user);
     return successResponse(res, result, "Client deleted successfully");
   } catch (error) {

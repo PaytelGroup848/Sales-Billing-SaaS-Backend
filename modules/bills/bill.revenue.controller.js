@@ -1,35 +1,36 @@
 const Bill = require("./bill.model");
 const { ROLES } = require("../../constants/roles");
+const mongoose = require("mongoose");
 
-// Get revenue statistics
 const getRevenueStats = async (req, res) => {
   try {
     const user = req.user;
     const { startDate, endDate } = req.query;
 
-    // Base filter - only approved bills
     const baseFilter = { status: "approved" };
 
-    // If sales person, only their bills
-    if (user.role === ROLES.SALES) {
-      baseFilter.createdBy = user.id;
+    if (user.role !== ROLES.MASTER_ADMIN) {
+      baseFilter.tenantId = new mongoose.Types.ObjectId(
+        user.tenantId || user.id,
+      );
     }
 
-    // Date range filter if provided
+    if (user.role === ROLES.SALES) {
+      baseFilter.createdBy = new mongoose.Types.ObjectId(user.id);
+    }
+
     if (startDate || endDate) {
       baseFilter.billingDate = {};
       if (startDate) baseFilter.billingDate.$gte = new Date(startDate);
       if (endDate) baseFilter.billingDate.$lte = new Date(endDate);
     }
 
-    // 1. Overall Total Amount
     const overallResult = await Bill.aggregate([
       { $match: baseFilter },
       { $group: { _id: null, total: { $sum: "$amount" } } },
     ]);
     const overallTotal = overallResult.length > 0 ? overallResult[0].total : 0;
 
-    // 2. This Month Amount
     const now = new Date();
     const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const thisMonthEnd = new Date(
@@ -56,7 +57,6 @@ const getRevenueStats = async (req, res) => {
     const thisMonthTotal =
       thisMonthResult.length > 0 ? thisMonthResult[0].total : 0;
 
-    // 3. Previous Month Amount
     const prevMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const prevMonthEnd = new Date(
       now.getFullYear(),
@@ -82,14 +82,10 @@ const getRevenueStats = async (req, res) => {
     const prevMonthTotal =
       prevMonthResult.length > 0 ? prevMonthResult[0].total : 0;
 
-    // Additional Stats
-    // Count of bills this month
+    // CountDocuments me bhi tenantId ObjectId hona chahiye
     const thisMonthCount = await Bill.countDocuments(thisMonthFilter);
-
-    // Count of bills previous month
     const prevMonthCount = await Bill.countDocuments(prevMonthFilter);
 
-    // Calculate growth percentage
     let growthPercentage = 0;
     if (prevMonthTotal > 0) {
       growthPercentage =
@@ -134,15 +130,21 @@ const getRevenueStats = async (req, res) => {
   }
 };
 
-// Get revenue by month (for charts)
 const getRevenueByMonth = async (req, res) => {
   try {
     const user = req.user;
     const { months = 6 } = req.query;
 
     const baseFilter = { status: "approved" };
+
+    if (user.role !== ROLES.MASTER_ADMIN) {
+      baseFilter.tenantId = new mongoose.Types.ObjectId(
+        user.tenantId || user.id,
+      );
+    }
+
     if (user.role === ROLES.SALES) {
-      baseFilter.createdBy = user.id;
+      baseFilter.createdBy = new mongoose.Types.ObjectId(user.id);
     }
 
     const now = new Date();
@@ -172,7 +174,6 @@ const getRevenueByMonth = async (req, res) => {
       { $sort: { "_id.year": 1, "_id.month": 1 } },
     ]);
 
-    // Format result
     const formattedResult = result.map((item) => ({
       month: new Date(item._id.year, item._id.month - 1, 1).toLocaleString(
         "default",

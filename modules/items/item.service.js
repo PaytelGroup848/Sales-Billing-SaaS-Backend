@@ -202,10 +202,10 @@ const updateItem = async (id, data, user) => {
   Object.assign(item, payload);
   await item.save();
 
-  /* Sirf tab history entry banao jab kuch actually badla ho */
   if (changes.length) {
     await ItemHistory.create({
       item: item._id,
+      tenantId: user.tenantId || user.id,
       action: "updated",
       changes,
       performedBy: user.id,

@@ -289,10 +289,6 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
     });
 
   const gstAmount = round2(taxGroups.reduce((s, g) => s + g.tax, 0));
-  const cgstAmount = round2(taxGroups.reduce((s, g) => s + g.cgst, 0));
-  const sgstAmount = round2(taxGroups.reduce((s, g) => s + g.sgst, 0));
-  const igstAmount = gstType === "igst" ? gstAmount : 0;
-  const vatAmount = gstType === "vat" ? gstAmount : 0;
   const totalAmount = round2(baseAmount + gstAmount);
 
   const totalQty = lineItems.reduce(
@@ -302,6 +298,9 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
 
   const showHsnColumn = lineItems.some((l) => has(l.hsnCode));
   const stateSuffix = has(co.state) ? ` (${esc(co.state)})` : "";
+
+  // items kam ho to filler zyada, items zyada ho to filler kam (single page me fit rakhne ke liye)
+  const fillerCount = Math.max(1, 3 - lineItems.length);
 
   // ---- Items table rows ----
   const itemRowsHTML = lineItems
@@ -324,7 +323,7 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
       <tr>
         <td style="border-left:1px solid #aaa;border-right:1px solid #aaa;padding:5px 6px;text-align:center;font-size:11px;">${index + 1}</td>
         <td style="border-right:1px solid #aaa;padding:5px 6px;">
-       <div style="font-weight:700;font-size:11px;">${esc(line.itemName || line.name || line.item?.name || "")}</div>
+          <div style="font-weight:700;font-size:11px;">${esc(line.itemName || line.name || line.item?.name || "")}</div>
           ${has(line.hsnCode) ? `<div style="font-size:10px;color:#555;">HSN: ${esc(line.hsnCode)}</div>` : ""}
           ${customRows}
         </td>
@@ -583,76 +582,96 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
     * { margin:0; padding:0; box-sizing:border-box; font-family: Arial, sans-serif; }
 
     html, body, * {
-  -webkit-print-color-adjust: exact;
-  print-color-adjust: exact;
-}
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
 
     body { background:#fff; color:#1e293b; }
 
-  
-  .page {
-  width: 210mm;
-  min-height: 296mm;
-  padding: 5mm 14mm 6mm 14mm;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  page-break-after: always;
-  overflow: visible;
-}
-    .page:last-child { page-break-after: avoid; }
-
-  .invoice-header {
-  position: relative;
-  padding-bottom: 6px;
-  margin-bottom: 8px;
-  min-height: 60px;
-}
-
-${
-  logoUrl
-    ? `
-.page > .watermark {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%) rotate(-20deg);
-  width: 120mm;
-  height: 120mm;
-  object-fit: contain;
-  opacity: 0.2;
-  z-index: 0;
-  pointer-events: none;
-}`
-    : ""
-}
-
-    /* Everything else should stay above watermark */
-    .page > * {
+    /* ===== PAGE WRAPPER ===== */
+    .page {
+      width: 210mm;
+      padding: 5mm 14mm 0 14mm;
       position: relative;
       z-index: 1;
     }
 
-   .company-logo {
-  position: absolute;
-  top: 0;
-  left: 0;
-  max-width: 130px;
-  max-height: 56px;
-  width: auto;
-  height: auto;
-  object-fit: contain;
-}
+    /* Layout table: tfoot har page pe repeat hota hai, isse content footer ke neeche nahi jaata */
+    .layout {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .layout > tbody > tr > td,
+    .layout > tfoot > tr > td {
+      padding: 0;
+      vertical-align: top;
+    }
+    .footer-space { height: 17mm; }
 
-.invoice-title {
-  text-align: center;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  color: #1e293b;
-  line-height: 56px;
-}
+    /* Watermark: fixed => har page pe repeat hota hai */
+    ${
+      logoUrl
+        ? `
+    .watermark {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) rotate(-20deg);
+      width: 120mm;
+      height: 120mm;
+      object-fit: contain;
+      opacity: 0.2;
+      z-index: 0;
+      pointer-events: none;
+    }`
+        : ""
+    }
+
+    /* Footer: fixed => har page ke bottom me */
+    .doc-footer {
+      position: fixed;
+      left: 14mm;
+      right: 14mm;
+      bottom: 5mm;
+      padding-top: 8px;
+      border-top: 1px solid #e2e8f0;
+      background: #fff;
+      z-index: 5;
+      font-size: 9.5px;
+      color: #94a3b8;
+      text-align: center;
+      line-height: 1.5;
+    }
+
+    tr { page-break-inside: avoid; }
+
+    .invoice-header {
+      position: relative;
+      padding-bottom: 4px;
+      margin-bottom: 6px;
+      min-height: 52px;
+    }
+
+    .company-logo {
+      position: absolute;
+      top: 0;
+      left: 0;
+      max-width: 130px;
+      max-height: 50px;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+    }
+
+    .invoice-title {
+      text-align: center;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: #1e293b;
+      line-height: 52px;
+    }
 
     /* Top info grid */
     .top-grid {
@@ -775,17 +794,17 @@ ${
 </head>
 <body>
 
-<div class="page">
+${logoUrl ? `<img class="watermark" src="${logoUrl}" alt="" />` : ""}
 
-  ${logoUrl ? `<img class="watermark" src="${logoUrl}" alt="" />` : ""}
+<div class="page">
 
   ${
     isPaid
       ? `
   <div style="
     position: absolute;
-    top: 12%;
-    left: 80%;
+    top: 35mm;
+    left: 168mm;
     transform: translate(-50%, -50%);
     z-index: 10;
     pointer-events: none;
@@ -801,8 +820,13 @@ ${
       : ""
   }
 
+  <table class="layout">
+    <tbody>
+      <tr>
+        <td>
+
   <div class="invoice-header">
-  ${logoUrl ? `<img class="company-logo" src="${logoUrl}" alt="${esc(co.name || "Logo")}" />` : ""}
+    ${logoUrl ? `<img class="company-logo" src="${logoUrl}" alt="${esc(co.name || "Logo")}" />` : ""}
     <div class="invoice-title">${isProforma ? "Proforma Invoice" : "Tax Invoice"}</div>
   </div>
 
@@ -847,7 +871,7 @@ ${
       ${itemRowsHTML}
 
       <!-- Empty filler rows to push tax down (like Tally) -->
-      ${Array(4)
+      ${Array(fillerCount)
         .fill(
           `
         <tr style="height:18px;">
@@ -884,7 +908,7 @@ ${
 
   <!-- Amount in Words -->
   <div style="border:1px solid #aaa;border-top:none;display:flex;justify-content:space-between;padding:5px 8px;font-size:10.5px;background:#F1F5F9;">
-    <span><strong>Amount Chargeable (in words):</strong> &nbsp;  ${amountInWords(roundedTotal)}</span>
+    <span><strong>Amount Chargeable (in words):</strong> &nbsp; ${amountInWords(roundedTotal)}</span>
     <span style="color:#555;font-style:italic;">E. &amp; O.E.</span>
   </div>
 
@@ -910,15 +934,27 @@ ${
   ${
     hasTerms
       ? `
-  <div class="terms-title">Terms &amp; Conditions</div>
-  <div class="terms-subtitle">${termsSubtitleParts.join(" &nbsp;|&nbsp; ")}</div>
-  <div style="font-size:10px;color:#334155;line-height:1.5;white-space:pre-wrap;">${esc(termsText)}</div>`
+  <div style="page-break-inside:avoid;">
+    <div class="terms-title">Terms &amp; Conditions</div>
+    <div class="terms-subtitle">${termsSubtitleParts.join(" &nbsp;|&nbsp; ")}</div>
+    <div style="font-size:10px;color:#334155;line-height:1.5;white-space:pre-wrap;">${esc(termsText)}</div>
+  </div>`
       : ""
   }
 
-  <!-- Page Footer -->
-<div style="margin-top:auto;padding-top:8px;border-top:1px solid #e2e8f0;font-size:9.5px;color:#94a3b8;text-align:center;line-height:1.5;page-break-inside:avoid;">
-  <div>${footerParts.join(" &nbsp;|&nbsp; ")}</div>
+        </td>
+      </tr>
+    </tbody>
+    <tfoot>
+      <tr><td><div class="footer-space"></div></td></tr>
+    </tfoot>
+  </table>
+
+</div>
+
+<!-- Footer: har page ke bottom me fixed -->
+<div class="doc-footer">
+  ${footerParts.length ? `<div>${footerParts.join(" &nbsp;|&nbsp; ")}</div>` : ""}
   <div style="margin-top:5px;display:flex;align-items:center;justify-content:center;gap:5px;">
     <span>This invoice is generated by</span>
     ${CTRLBOOKS_LOGO ? `<img src="${CTRLBOOKS_LOGO}" alt="CtrlBooks" style="height:14px;width:auto;object-fit:contain;" />` : ""}

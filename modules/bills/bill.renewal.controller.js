@@ -209,12 +209,10 @@ const getAllUpcomingRenewals = async (req, res) => {
   }
 };
 
-// Get renewal stats (counts by time period)
+
 const getRenewalStats = async (req, res) => {
   try {
     const userId = req.user.id;
-    const isSuperAdmin = req.user.role === ROLES.SUPERADMIN;
-    const isAccountant = req.user.role === ROLES.ACCOUNTANT;
 
     const today = new Date();
     const sevenDaysFromNow = new Date(today);
@@ -230,12 +228,17 @@ const getRenewalStats = async (req, res) => {
       status: "approved",
     };
 
-    // If sales, only his own clients
+
+    if (req.user.role !== ROLES.MASTER_ADMIN) {
+      baseFilter.tenantId = req.user.tenantId || req.user.id;
+    }
+
+
     if (req.user.role === ROLES.SALES) {
       baseFilter.createdBy = userId;
     }
 
-    // Counts for different periods
+    
     const [next7Days, next30Days, next60Days, totalActive] = await Promise.all([
       Bill.countDocuments({
         ...baseFilter,
