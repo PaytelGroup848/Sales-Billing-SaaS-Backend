@@ -193,6 +193,7 @@ const syncMasterItems = async (
 
         await ItemHistory.create({
           item: master._id,
+          tenantId: user.tenantId || user.id, 
           action: "updated",
           changes,
           reason,
@@ -272,6 +273,7 @@ const createBill = async (billData, user) => {
     : null;
 
   const bill = new Bill({
+    tenantId: user.tenantId || user.id,
     billNumber,
     proformaNumber,
     client: billData.clientId,
@@ -414,6 +416,10 @@ const getBills = async (query, user) => {
   } = query;
   const filter = {};
 
+  if (user.role !== ROLES.MASTER_ADMIN) {
+    filter.tenantId = user.tenantId || user.id;
+  }
+
   if (client) {
     filter.client = client;
   }
@@ -427,16 +433,16 @@ const getBills = async (query, user) => {
   }
 
   if (search) {
-
     const clientIds = await Client.find({
+      tenantId: filter.tenantId,
       $or: [
         { companyName: { $regex: search, $options: "i" } },
         { representativeName: { $regex: search, $options: "i" } },
       ],
     }).distinct("_id");
 
-
     const itemIds = await Item.find({
+      tenantId: filter.tenantId,
       $or: [
         { itemName: { $regex: search, $options: "i" } },
         { hsnCode: { $regex: search, $options: "i" } },
@@ -446,12 +452,10 @@ const getBills = async (query, user) => {
       ],
     }).distinct("_id");
 
-
     filter.$or = [
       { billNumber: { $regex: search, $options: "i" } },
       { client: { $in: clientIds } },
       { "specifications.value": { $regex: search, $options: "i" } },
-
 
       { "items.item": { $in: itemIds } },
       { "items.itemName": { $regex: search, $options: "i" } },
@@ -475,7 +479,6 @@ const getBills = async (query, user) => {
     if (startDate) filter.billingDate.$gte = new Date(startDate);
     if (endDate) filter.billingDate.$lte = new Date(endDate);
   }
-
 
   if (billingStartDate || billingEndDate) {
     filter.billingDate = filter.billingDate || {};
@@ -501,7 +504,6 @@ const getBills = async (query, user) => {
       filter.billingDate = { $gte: monthStart, $lt: monthEnd };
     }
   }
-
 
   if (renewalStartDate || renewalEndDate) {
     filter.renewalDate = {};
@@ -567,6 +569,10 @@ const getBills = async (query, user) => {
 const getBillStats = async (user) => {
   const roleFilter = {};
 
+    if (user.role !== ROLES.MASTER_ADMIN) {
+      roleFilter.tenantId = user.tenantId || user.id;
+    }
+
   if (user.role === ROLES.SALES) {
     roleFilter.createdBy = user.id;
   } else if (user.role === ROLES.ACCOUNTANT) {
@@ -585,7 +591,7 @@ const getBillStats = async (user) => {
   return { total, draft, pending_approval, approved, correction };
 };
 
-const getBillById = async (id) => {
+const getBillById = async (id, user) => {
   const bill = await Bill.findById(id)
     .populate("client")
     .populate("createdBy", "name email")
@@ -593,6 +599,13 @@ const getBillById = async (id) => {
     .populate("correctionBy", "name email");
 
   if (!bill) throw new Error("Bill not found");
+
+  if (
+    user.role !== ROLES.MASTER_ADMIN &&
+    bill.tenantId.toString() !== (user.tenantId || user.id).toString()
+  ) {
+    throw new Error("Not authorized to view this bill");
+  }
 
   const plain = bill.toObject();
   plain.totals = computeBillTotals(plain);
@@ -632,6 +645,7 @@ const restoreMasterItems = async (
 
         await ItemHistory.create({
           item: master._id,
+          tenantId: user.tenantId || user.id,
           action: "updated",
           changes,
           reason,
@@ -786,7 +800,6 @@ const approveBill = async (id, userId, billNumber, remark) => {
     bill.accountantRemark = String(remark).trim();
   }
 
-
   const requestedNumber =
     typeof billNumber === "string" ? billNumber.trim() : "";
 
@@ -807,7 +820,6 @@ const approveBill = async (id, userId, billNumber, remark) => {
 
     bill.billNumber = requestedNumber;
   } else if (isProformaBillNumber(bill.billNumber) || !bill.billNumber) {
-
     const company = await companyService.getDefaultCompany();
     bill.billNumber = await generateTaxInvoiceNumber(
       company?.invoiceStartNumber,
@@ -870,7 +882,6 @@ const sendBillEmailToClient = async (id, userId) => {
       message: "Proforma Invoice sent successfully.",
     };
   }
-
 
   if (bill.status === "approved") {
     if (bill.emailSentAt) {

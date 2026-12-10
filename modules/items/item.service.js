@@ -18,7 +18,6 @@ const FIELD_LABELS = {
 
 const TRACKED_FIELDS = Object.keys(FIELD_LABELS);
 
-
 const normalizeCustomFields = (list) => {
   if (!Array.isArray(list)) return [];
   return list
@@ -59,9 +58,7 @@ const buildItemPayload = (data = {}) => {
 
 /* Purane value ko naye se compare karne ke liye normalize */
 const normalizeForDiff = (field, value) => {
-  if (
-    ["quantity", "rate", "value", "taxRate"].includes(field)
-  ) {
+  if (["quantity", "rate", "value", "taxRate"].includes(field)) {
     return toNumber(value);
   }
   if (value === null || value === undefined) return "";
@@ -112,6 +109,10 @@ const getItems = async (query, user) => {
 
   const filter = {};
 
+  if (user.role !== ROLES.MASTER_ADMIN) {
+    filter.tenantId = user.tenantId || user.id;
+  }
+
   /* Sales sirf apne create kiye items dekhta hai; baaki sab (superadmin, accountant) sab dekhte hain */
   if (user.role === ROLES.SALES) {
     filter.createdBy = user.id;
@@ -161,6 +162,7 @@ const createItem = async (data, user) => {
   const item = await Item.create({
     ...payload,
     createdBy: user.id,
+    tenantId: user.tenantId || user.id,
   });
 
   /* Create hone par history entry */
@@ -171,6 +173,7 @@ const createItem = async (data, user) => {
     performedBy: user.id,
     performedByName: user.name || "",
     performedByRole: user.role || "",
+    tenantId: user.tenantId || user.id,
   });
 
   return item;
@@ -244,10 +247,17 @@ const slugifyKey = (value) =>
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
 
-const getItemFields = async () => ItemField.find().sort({ order: 1, createdAt: 1 });
+const getItemFields = async (user) => {
+  const filter = {};
+  if (user.role !== ROLES.MASTER_ADMIN) {
+    filter.tenantId = user.tenantId || user.id;
+  }
+  return ItemField.find(filter).sort({ order: 1, createdAt: 1 });
+};
 
-const createItemField = async (data) => {
+const createItemField = async (data, user) => {
   const label = String(data?.label || "").trim();
+
   if (!label) {
     throw new Error("Field name is required");
   }
@@ -257,13 +267,23 @@ const createItemField = async (data) => {
     throw new Error("Invalid field name");
   }
 
-  const exists = await ItemField.findOne({ key });
+  const exists = await ItemField.findOne({
+    key,
+    tenantId: user.tenantId || user.id,
+  });
   if (exists) {
     throw new Error("Field already exists");
   }
 
-  const count = await ItemField.countDocuments();
-  return ItemField.create({ key, label, order: count });
+  const count = await ItemField.countDocuments({
+    tenantId: user.tenantId || user.id,
+  });
+  return ItemField.create({
+    key,
+    label,
+    order: count,
+    tenantId: user.tenantId || user.id,
+  });
 };
 
 const updateItemField = async (id, data) => {

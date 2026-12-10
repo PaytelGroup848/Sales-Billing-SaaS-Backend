@@ -4,7 +4,12 @@ const UNDER_OPTIONS = ["Bank Accounts", "Bank OD A/c", "Bank OCC A/C"];
 
 const bankSchema = new mongoose.Schema(
   {
-    // Each bank account belongs to exactly one company.
+    tenantId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
     company: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Company",

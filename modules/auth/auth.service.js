@@ -23,7 +23,7 @@ const login = async (email, password) => {
     throw new Error("Invalid credentials");
   }
 
-  if (user.role !== "superadmin" ) {
+  if (user.role !== "superadmin") {
     const loginCheck = await canUserLogin(user._id);
 
     if (!loginCheck.allowed) {
@@ -35,7 +35,12 @@ const login = async (email, password) => {
   }
 
   const token = jwt.sign(
-    { id: user._id, email: user.email, role: user.role },
+    {
+      id: user._id,
+      email: user.email,
+      role: user.role,
+      tenantId: user.tenantId || user._id,
+    },
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_EXPIRES_IN || "7d" },
   );
@@ -47,6 +52,7 @@ const login = async (email, password) => {
       name: user.name,
       email: user.email,
       role: user.role,
+      tenantId: user.tenantId || user._id,
     },
   };
 };

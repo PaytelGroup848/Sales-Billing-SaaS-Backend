@@ -3,10 +3,9 @@ const { successResponse, errorResponse } = require("../../utils/apiResponse");
 
 /* ------------------------------ Companies ------------------------------ */
 
-// Default company (used by invoice forms + PDF fallback).
 const getCompany = async (req, res) => {
   try {
-    const company = await companyService.getDefaultCompany();
+    const company = await companyService.getDefaultCompany(req.user); // 👈 user pass
     return successResponse(res, company);
   } catch (error) {
     return errorResponse(res, error.message);
@@ -15,7 +14,7 @@ const getCompany = async (req, res) => {
 
 const getCompanies = async (req, res) => {
   try {
-    const companies = await companyService.getCompanies();
+    const companies = await companyService.getCompanies(req.user); // 👈 user pass
     return successResponse(res, companies);
   } catch (error) {
     return errorResponse(res, error.message);
@@ -24,7 +23,7 @@ const getCompanies = async (req, res) => {
 
 const createCompany = async (req, res) => {
   try {
-    const company = await companyService.createCompany(req.body);
+    const company = await companyService.createCompany(req.body, req.user); // 👈 user pass
     return successResponse(res, company, "Company added successfully", 201);
   } catch (error) {
     return errorResponse(res, error.message);
@@ -33,7 +32,11 @@ const createCompany = async (req, res) => {
 
 const updateCompany = async (req, res) => {
   try {
-    const company = await companyService.updateCompany(req.params.id, req.body);
+    const company = await companyService.updateCompany(
+      req.params.id,
+      req.body,
+      req.user, // 👈 user pass
+    );
     return successResponse(res, company, "Company updated successfully");
   } catch (error) {
     return errorResponse(res, error.message);
@@ -42,7 +45,7 @@ const updateCompany = async (req, res) => {
 
 const deleteCompany = async (req, res) => {
   try {
-    const result = await companyService.deleteCompany(req.params.id);
+    const result = await companyService.deleteCompany(req.params.id, req.user); // 👈 user pass
     return successResponse(res, result, "Company deleted successfully");
   } catch (error) {
     return errorResponse(res, error.message);
@@ -57,17 +60,19 @@ const uploadAsset = async (req, res) => {
       return errorResponse(res, "No file uploaded");
     }
     const relativePath = `/uploads/company/${req.file.filename}`;
-    return successResponse(res, { path: relativePath }, "File uploaded successfully");
+    return successResponse(
+      res,
+      { path: relativePath },
+      "File uploaded successfully",
+    );
   } catch (error) {
     return errorResponse(res, error.message);
   }
 };
 
-/* -------------------------------- Banks -------------------------------- */
-
 const getBanks = async (req, res) => {
   try {
-    const banks = await companyService.getBanks(req.query.companyId);
+    const banks = await companyService.getBanks(req.query.companyId, req.user); 
     return successResponse(res, banks);
   } catch (error) {
     return errorResponse(res, error.message);
@@ -76,7 +81,11 @@ const getBanks = async (req, res) => {
 
 const createBank = async (req, res) => {
   try {
-    const bank = await companyService.createBank(req.body.companyId, req.body);
+    const bank = await companyService.createBank(
+      req.body.companyId,
+      req.body,
+      req.user, 
+    );
     return successResponse(res, bank, "Bank added successfully", 201);
   } catch (error) {
     return errorResponse(res, error.message);
@@ -85,7 +94,11 @@ const createBank = async (req, res) => {
 
 const updateBank = async (req, res) => {
   try {
-    const bank = await companyService.updateBank(req.params.id, req.body);
+    const bank = await companyService.updateBank(
+      req.params.id,
+      req.body,
+      req.user, 
+    );
     return successResponse(res, bank, "Bank updated successfully");
   } catch (error) {
     return errorResponse(res, error.message);
@@ -94,7 +107,7 @@ const updateBank = async (req, res) => {
 
 const deleteBank = async (req, res) => {
   try {
-    const result = await companyService.deleteBank(req.params.id);
+    const result = await companyService.deleteBank(req.params.id, req.user); 
     return successResponse(res, result, "Bank deleted successfully");
   } catch (error) {
     return errorResponse(res, error.message);

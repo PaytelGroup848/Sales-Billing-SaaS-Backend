@@ -2,9 +2,12 @@ const clientService = require("./client.service");
 const { successResponse, errorResponse } = require("../../utils/apiResponse");
 const clientModel = require("./client.model");
 const Bill = require("../bills/bill.model");
+const { ROLES } = require("../../constants/roles");
+
 const createClient = async (req, res) => {
   try {
-    const client = await clientService.createClient(req.body, req.user.id);
+
+    const client = await clientService.createClient(req.body, req.user);
     return successResponse(res, client, "Client created successfully", 201);
   } catch (error) {
     return errorResponse(res, error.message);
@@ -26,6 +29,7 @@ const checkClientDuplicate = async (req, res) => {
     const duplicates = await clientService.findDuplicateFields(
       { phone, email, gstNumber },
       excludeId || null,
+      req.user,
     );
     return successResponse(res, { duplicates });
   } catch (error) {
@@ -35,7 +39,8 @@ const checkClientDuplicate = async (req, res) => {
 
 const getClientById = async (req, res) => {
   try {
-    const client = await clientService.getClientById(req.params.id);
+
+    const client = await clientService.getClientById(req.params.id, req.user);
     return successResponse(res, client);
   } catch (error) {
     return errorResponse(res, error.message, 404);
@@ -57,7 +62,7 @@ const updateClient = async (req, res) => {
 
 const deleteClient = async (req, res) => {
   try {
-    const result = await clientService.deleteClient(req.params.id);
+    const result = await clientService.deleteClient(req.params.id, req.user);
     return successResponse(res, result, "Client deleted successfully");
   } catch (error) {
     return errorResponse(res, error.message);
@@ -66,12 +71,21 @@ const deleteClient = async (req, res) => {
 
 const getClientsWithoutBills = async (req, res) => {
   try {
+    const tenantId = req.user.tenantId || req.user.id;
+    const isMaster = req.user.role === ROLES.MASTER_ADMIN;
+
+    const clientFilter = { isActive: { $ne: false } };
+    if (!isMaster) clientFilter.tenantId = tenantId;
+
     const allClients = await clientModel
-      .find({ isActive: { $ne: false } })
+      .find(clientFilter)
       .populate("createdBy", "name email")
       .lean();
 
-    const clientsWithBillsData = await Bill.distinct("client");
+    const billFilter = {};
+    if (!isMaster) billFilter.tenantId = tenantId;
+
+    const clientsWithBillsData = await Bill.distinct("client", billFilter);
 
     const clientIdsWithBills = new Set(
       clientsWithBillsData.filter(Boolean).map((id) => id.toString()),
@@ -110,12 +124,18 @@ const getClientsWithoutBills = async (req, res) => {
     });
   }
 };
+
 const getClientBillStatus = async (req, res) => {
   try {
     const { id } = req.params;
+    const tenantId = req.user.tenantId || req.user.id;
+    const isMaster = req.user.role === ROLES.MASTER_ADMIN;
+
+    const clientFilter = { _id: id };
+    if (!isMaster) clientFilter.tenantId = tenantId;
 
     const client = await clientModel
-      .findById(id)
+      .findOne(clientFilter)
       .populate("createdBy", "name email");
 
     if (!client) {
@@ -125,7 +145,10 @@ const getClientBillStatus = async (req, res) => {
       });
     }
 
-    const bills = await Bill.find({ client: id }).sort({
+    const billFilter = { client: id };
+    if (!isMaster) billFilter.tenantId = tenantId;
+
+    const bills = await Bill.find(billFilter).sort({
       createdAt: -1,
     });
 

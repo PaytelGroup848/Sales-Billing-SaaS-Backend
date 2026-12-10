@@ -2,12 +2,18 @@ const mongoose = require("mongoose");
 
 const companySchema = new mongoose.Schema(
   {
+    tenantId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
     name: {
       type: String,
       required: true,
       trim: true,
     },
-    // Uploaded file paths (served from /uploads). Managed via the upload API.
+
     logo: {
       type: String,
       default: "",
@@ -72,9 +78,7 @@ const companySchema = new mongoose.Schema(
       default: "",
       maxlength: 800,
     },
-    // Starting invoice number for each series. Stored as a free-form string so
-    // it can carry a prefix, e.g. "INV-ORG-2026-001". Each new bill increments
-    // the trailing number by 1.
+
     proformaStartNumber: {
       type: String,
       default: "",
@@ -85,8 +89,7 @@ const companySchema = new mongoose.Schema(
       default: "",
       trim: true,
     },
-    // Marks the company whose details are shown on new invoices by default.
-    // Only one company can be the default at a time.
+
     isDefault: {
       type: Boolean,
       default: false,

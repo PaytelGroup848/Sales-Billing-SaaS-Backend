@@ -12,7 +12,8 @@ const getItems = async (req, res) => {
 
 const getItemById = async (req, res) => {
   try {
-    const item = await itemService.getItemById(req.params.id);
+    // Service me hi tenant check lagega
+    const item = await itemService.getItemById(req.params.id, req.user);
     return successResponse(res, item);
   } catch (error) {
     return errorResponse(res, error.message, 404);
@@ -30,7 +31,11 @@ const createItem = async (req, res) => {
 
 const updateItem = async (req, res) => {
   try {
-    const item = await itemService.updateItem(req.params.id, req.body, req.user);
+    const item = await itemService.updateItem(
+      req.params.id,
+      req.body,
+      req.user,
+    );
     return successResponse(res, item, "Item updated successfully");
   } catch (error) {
     return errorResponse(res, error.message);
@@ -39,7 +44,7 @@ const updateItem = async (req, res) => {
 
 const deleteItem = async (req, res) => {
   try {
-    const result = await itemService.deleteItem(req.params.id);
+    const result = await itemService.deleteItem(req.params.id, req.user); 
     return successResponse(res, result, "Item deleted successfully");
   } catch (error) {
     return errorResponse(res, error.message);
@@ -48,7 +53,7 @@ const deleteItem = async (req, res) => {
 
 const getItemHistory = async (req, res) => {
   try {
-    const history = await itemService.getItemHistory(req.params.id);
+    const history = await itemService.getItemHistory(req.params.id, req.user); 
     return successResponse(res, history);
   } catch (error) {
     return errorResponse(res, error.message);
@@ -57,7 +62,7 @@ const getItemHistory = async (req, res) => {
 
 const getItemFields = async (req, res) => {
   try {
-    const fields = await itemService.getItemFields();
+    const fields = await itemService.getItemFields(req.user); 
     return successResponse(res, fields);
   } catch (error) {
     return errorResponse(res, error.message);
@@ -66,7 +71,7 @@ const getItemFields = async (req, res) => {
 
 const createItemField = async (req, res) => {
   try {
-    const field = await itemService.createItemField(req.body);
+    const field = await itemService.createItemField(req.body, req.user); 
     return successResponse(res, field, "Field created successfully", 201);
   } catch (error) {
     return errorResponse(res, error.message);
@@ -75,7 +80,11 @@ const createItemField = async (req, res) => {
 
 const updateItemField = async (req, res) => {
   try {
-    const field = await itemService.updateItemField(req.params.id, req.body);
+    const field = await itemService.updateItemField(
+      req.params.id,
+      req.body,
+      req.user,
+    ); 
     return successResponse(res, field, "Field updated successfully");
   } catch (error) {
     return errorResponse(res, error.message);
@@ -84,7 +93,7 @@ const updateItemField = async (req, res) => {
 
 const deleteItemField = async (req, res) => {
   try {
-    const result = await itemService.deleteItemField(req.params.id);
+    const result = await itemService.deleteItemField(req.params.id, req.user); 
     return successResponse(res, result, "Field deleted successfully");
   } catch (error) {
     return errorResponse(res, error.message);

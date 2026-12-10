@@ -2,9 +2,14 @@ const mongoose = require("mongoose");
 
 const clientSchema = new mongoose.Schema(
   {
+    tenantId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
     representativeName: {
       type: String,
-      // required: true,
     },
     companyName: {
       type: String,
@@ -26,14 +31,12 @@ const clientSchema = new mongoose.Schema(
     },
     phone: {
       type: String,
-      // required: true,
     },
     address: {
       type: String,
     },
     email: {
       type: String,
-      // required: true,
       lowercase: true,
     },
     gstNumber: {

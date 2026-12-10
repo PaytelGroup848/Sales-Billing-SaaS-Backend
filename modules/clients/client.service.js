@@ -4,18 +4,19 @@ const User = require('../users/user.model');
 const Bill = require('../bills/bill.model');
 const { ROLES } = require('../../constants/roles');
 
-const createClient = async (clientData, userId) => {
+const createClient = async (clientData, user) => {
   const duplicates = await findDuplicateFields(clientData);
   if (duplicates.length) {
     throw new Error(duplicateMessage(duplicates));
   }
 
-  const client = new Client({
-    ...clientData,
-    createdBy: userId,
-  });
-  await client.save();
-  return client;
+   const client = new Client({
+     ...clientData,
+     createdBy: user.id,
+     tenantId: user.tenantId || user.id, 
+   });
+   await client.save();
+   return client;
 };
 
 
@@ -97,12 +98,13 @@ const getClients = async (query, user) => {
     partyType,
   } = query;
 
-  /* Base scope: ye card summary aur table dono ke liye common hai.
-     Inline (bill modal) se sirf party name ke base par banayi gayi parties
-     bhi yahan dikhni chahiye, isliye koi email/field restriction nahi. */
+
   const baseFilter = {};
 
-  /* allClients=true par sabhi clients sabko dikhte hain (bill create ke waqt) */
+   if (user.role !== ROLES.MASTER_ADMIN) {
+     baseFilter.tenantId = user.tenantId || user.id;
+   }
+
   const includeAllClients = String(allClients) === "true";
 
   if (!includeAllClients) {

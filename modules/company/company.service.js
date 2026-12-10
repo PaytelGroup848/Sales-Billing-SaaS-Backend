@@ -1,5 +1,6 @@
 const Company = require("./company.model");
 const Bank = require("./bank.model");
+const { ROLES } = require("../../constants/roles");
 
 const COMPANY_FIELDS = [
   "name",
@@ -40,17 +41,25 @@ const pick = (source, fields) => {
 
 /* ------------------------------ Companies ------------------------------ */
 
-// Starts empty; the superadmin adds companies from the UI.
-const getCompanies = async () => Company.find().sort({ createdAt: 1 });
+const getCompanies = async (user) => {
+  const filter = {};
+  if (user.role !== ROLES.MASTER_ADMIN) {
+    filter.tenantId = user.tenantId || user.id;
+  }
+  return Company.find(filter).sort({ createdAt: 1 });
+};
 
-// The company whose details are shown on new invoices by default (may be null
-// until the superadmin adds one).
-const getDefaultCompany = async () =>
-  (await Company.findOne({ isDefault: true })) ||
-  (await Company.findOne().sort({ createdAt: 1 }));
+const getDefaultCompany = async (user) => {
+  const filter = {};
+  if (user && user.role !== ROLES.MASTER_ADMIN) {
+    filter.tenantId = user.tenantId || user.id;
+  }
+  return (
+    (await Company.findOne({ ...filter, isDefault: true })) ||
+    (await Company.findOne(filter).sort({ createdAt: 1 }))
+  );
+};
 
-// Backwards-compatible alias: existing invoice forms/pages just need the
-// default company to read tax state and preview details.
 const getCompany = getDefaultCompany;
 
 const getCompanyById = async (id) => {
@@ -58,7 +67,7 @@ const getCompanyById = async (id) => {
   return Company.findById(id);
 };
 
-const createCompany = async (data) => {
+const createCompany = async (data, user) => {
   const count = await Company.countDocuments();
   const isDefault = data.isDefault === true || count === 0;
 
@@ -69,6 +78,7 @@ const createCompany = async (data) => {
   const company = await Company.create({
     ...pick(data, COMPANY_FIELDS),
     isDefault,
+    tenantId: user.tenantId || user.id,
   });
   return company;
 };
@@ -77,6 +87,13 @@ const updateCompany = async (id, data) => {
   const company = await Company.findById(id);
   if (!company) {
     throw new Error("Company not found");
+  }
+
+  if (
+    user.role !== ROLES.MASTER_ADMIN &&
+    company.tenantId.toString() !== (user.tenantId || user.id).toString()
+  ) {
+    throw new Error("Not authorized to update this company");
   }
 
   if (data.isDefault === true) {
@@ -140,7 +157,7 @@ const getBankById = async (id) => {
   return Bank.findById(id);
 };
 
-const createBank = async (companyId, data) => {
+const createBank = async (companyId, data, user) => {
   if (!companyId) {
     throw new Error("Company is required");
   }
@@ -156,6 +173,7 @@ const createBank = async (companyId, data) => {
     ...pick(data, BANK_FIELDS),
     isDefault,
     company: companyId,
+    tenantId: user.tenantId || user.id,
   });
   return bank;
 };

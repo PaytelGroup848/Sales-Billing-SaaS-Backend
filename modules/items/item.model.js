@@ -2,6 +2,12 @@ const mongoose = require("mongoose");
 
 const itemSchema = new mongoose.Schema(
   {
+    tenantId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
     itemName: { type: String, required: true, trim: true },
     quantity: { type: Number, required: true, default: 0, min: 0 },
     rate: { type: Number, required: true, default: 0, min: 0 },

@@ -3,8 +3,8 @@ const { successResponse, errorResponse } = require('../../utils/apiResponse');
 
 const createUser = async (req, res) => {
   try {
-    const user = await userService.createUser(req.body);
-    return successResponse(res, user, 'User created successfully', 201);
+    const user = await userService.createUser(req.body, req.user);
+    return successResponse(res, user, "User created successfully", 201);
   } catch (error) {
     return errorResponse(res, error.message);
   }
@@ -12,7 +12,7 @@ const createUser = async (req, res) => {
 
 const getUsers = async (req, res) => {
   try {
-    const result = await userService.getUsers(req.query);
+    const result = await userService.getUsers(req.query, req.user);
     return successResponse(res, result);
   } catch (error) {
     return errorResponse(res, error.message);

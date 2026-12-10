@@ -65,7 +65,15 @@ const billItemSchema = new mongoose.Schema(
 );
 
 const billSchema = new mongoose.Schema(
+  
   {
+      
+    tenantId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
     billNumber: {
       type: String,
       unique: true,

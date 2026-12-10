@@ -78,6 +78,13 @@ const userSchema = new mongoose.Schema({
     default: defaultSchedule,
   },
 
+  tenantId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User",
+    index: true,
+    default: null, 
+  },
+
   restrictOutsideHours: {
     type: Boolean,
     default: true,

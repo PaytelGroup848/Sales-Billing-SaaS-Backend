@@ -53,16 +53,16 @@ app.use(errorHandler);
 const createDefaultSuperAdmin = async () => {
   try {
     const existingSuperAdmin = await User.findOne({ role: ROLES.SUPERADMIN });
-    if (!existingSuperAdmin) {
+    if (existingSuperAdmin) {
       const superAdmin = new User({
         name: "Super Admin",
-        email: "admin@cloudedata.com",
-        password: "Admin@123",
+        email: "himanshu@gmail.com",
+        password: "Himanshu@123",
         role: ROLES.SUPERADMIN,
       });
       await superAdmin.save();
       console.log(
-        "Default superadmin created: admin@cloudedata.com / Admin@123",
+        "Default superadmin created: Himanshu@gmail.com / Himanshu@123",
       );
     }
   } catch (error) {
@@ -74,6 +74,7 @@ const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, async () => {
   console.log(`Server running on port ${PORT}`);
+  // createDefaultSuperAdmin();
   startRenewalReminderJob();
   console.log(" Renewal reminder job started");
 });

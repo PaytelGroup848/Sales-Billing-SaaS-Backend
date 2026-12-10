@@ -12,6 +12,12 @@ const changeSchema = new mongoose.Schema(
 
 const itemHistorySchema = new mongoose.Schema(
   {
+    tenantId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
     item: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Item",
