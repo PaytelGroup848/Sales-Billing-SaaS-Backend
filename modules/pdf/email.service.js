@@ -51,7 +51,7 @@ const sendBillEmail = async (bill, clientEmail, pdfBuffer) => {
               <p><strong>Amount:</strong> ${bill.amount}</p>
             </div>
             <p>Regards,<br>
-            <strong>${process.env.FROM_NAME || "CloudeData"}</strong></p>
+            <strong>${process.env.FROM_NAME || "CtrlBooks"}</strong></p>
           </div>
         </body>
       </html>
@@ -59,7 +59,7 @@ const sendBillEmail = async (bill, clientEmail, pdfBuffer) => {
 
     const payload = {
       sender: {
-        name: process.env.FROM_NAME || "CloudeData",
+        name: process.env.FROM_NAME || "CtrlBooks",
         email: process.env.FROM_EMAIL || "support@cloudedata.com",
       },
       to: [{ email: clientEmail }],

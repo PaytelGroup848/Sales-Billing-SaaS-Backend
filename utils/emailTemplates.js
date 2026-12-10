@@ -205,7 +205,7 @@ const getRenewalReminderEmail = (bill, client, daysLeft) => {
             </div>
             <div class="contact-item">
               <strong>Website:</strong>
-              <span><a href="https://cloudedata.com" target="_blank">www.cloudedata.com</a></span>
+              <span><a href="https://ctrlbooks.com" target="_blank">www.ctrlbooks.com</a></span>
             </div>
           </div>
 
@@ -220,8 +220,8 @@ const getRenewalReminderEmail = (bill, client, daysLeft) => {
 
         <div class="footer">
           <p style="margin: 0;">
-            &copy; ${new Date().getFullYear()} Cloudedata. All rights reserved.<br>
-            <a href="https://cloudedata.com">www.cloudedata.com</a>
+            &copy; ${new Date().getFullYear()} CtrlBooks. All rights reserved.<br>
+            <a href="https://ctrlbooks.com">www.ctrlbooks.com</a>
           </p>
         </div>
       </div>

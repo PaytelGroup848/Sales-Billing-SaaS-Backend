@@ -10,7 +10,7 @@ const sendEmail = async (to, subject, htmlContent, attachment = []) => {
 
     const payload = {
       sender: {
-        name: process.env.FROM_NAME || "CloudeData",
+        name: process.env.FROM_NAME || "CtrlBooks",
         email: process.env.FROM_EMAIL || "support@cloudedata.com",
       },
       to: Array.isArray(to) ? to.map((email) => ({ email })) : [{ email: to }],
@@ -368,7 +368,7 @@ const sendBillEmail = async (bill, clientEmail, pdfBuffer) => {
             <!-- Header with Sky Blue Gradient -->
            <div>
             <div style="background:linear-gradient(135deg,#93d6f5 0%,#b0e1f7 60%,#b0d8eb 100%);padding:36px 40px 28px;text-align:center;">
-              <img src="https://cloudedata.com/Cloudedata.svg" alt="CloudeData" width="160" style="display:block;margin:0 auto 16px;" onerror="this.style.display='none'"/>
+              <img src="https://cloudedata.com/Cloudedata.svg" alt="CtrlBooks" width="160" style="display:block;margin:0 auto 16px;" onerror="this.style.display='none'"/>
             </div>
           </div>
             
@@ -433,7 +433,7 @@ ${isProforma ? "PROFORMA INVOICE DETAILS" : "TAX INVOICE DETAILS"}
     
     <!-- Thank You Message -->
    <div class="invoice-thankyou">
-  <span>Thank you for choosing CloudeData</span>
+  <span>Thank you for choosing CtrlBooks</span>
   <p style="margin-top:10px;font-size:12px;color:#7a7a9a;line-height:1.6;">
     By using our services, you agree to our
     <a href="https://cloudedata.com/term-and-conditions/"
@@ -453,14 +453,14 @@ ${isProforma ? "PROFORMA INVOICE DETAILS" : "TAX INVOICE DETAILS"}
             <!-- Footer -->
             <div class="email-footer">
             <p>
-                ${process.env.FROM_NAME || "CloudeData"} &bull; 
+                ${process.env.FROM_NAME || "CtrlBooks"} &bull; 
                 ${new Date().getFullYear()} All Rights Reserved
               </p>
               <div >
                 
                 <div class="contact">
                   <i class="fas fa-envelope"></i> ${process.env.FROM_EMAIL || "support@cloudedata.com"} &nbsp;|&nbsp;
-                  <i class="fas fa-globe"></i> ${process.env.COMPANY_WEBSITE || "www.cloudedata.com"} &nbsp;|&nbsp;
+                  <i class="fas fa-globe"></i> ${process.env.COMPANY_WEBSITE || "www.ctrlbooks.com"} &nbsp;|&nbsp;
                   <i class="fas fa-phone"></i> +91-9311472355
                 </div>
               </div>
@@ -517,7 +517,7 @@ const sendRenewalReminder = async (bill, client, daysLeft) => {
 
     const payload = {
       sender: {
-        name: "Cloudedata",
+        name: "Ctrlbooks",
         email: process.env.FROM_EMAIL || "customercare@cloudedata.com",
       },
       to: [

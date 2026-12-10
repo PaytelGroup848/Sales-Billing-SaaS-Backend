@@ -23,9 +23,9 @@ app.use(
   cors({
     origin: [
       // "http://localhost:5174",
+      "https://billings.ctrlbooks.com",
       "http://localhost:5173",
       "http://localhost:3000",
-      "https://billings.cloudedata.com",
     ],
     credentials: true,
   }),
