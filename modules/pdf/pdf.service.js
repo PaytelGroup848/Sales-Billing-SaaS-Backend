@@ -102,6 +102,33 @@ const getInvoiceHtml = async (billId, docType, copyType) => {
   return { html, bill };
 };
 
+const getPublicPdfBuffer = async (shareId, docType, copyType) => {
+  const bill = await Bill.findOne({ shareId }).populate("client");
+  if (!bill) throw new Error("Invalid share link");
+
+  if (bill.shareExpiresAt && new Date() > bill.shareExpiresAt) {
+    throw new Error("Share link expired");
+  }
+
+  let company = bill.companySnapshot?.name ? bill.companySnapshot : null;
+  let bank = bill.bankSnapshot?.bankName ? bill.bankSnapshot : null;
+  if (!company) company = await companyService.getDefaultCompany();
+  if (!bank) bank = await companyService.getDefaultBank(company?._id);
+
+  const pdfBuffer = await generatePdf(
+    bill,
+    bill.client,
+    company || {},
+    bank || {},
+    {
+      docType,
+      copyType,
+    },
+  );
+
+  return { pdfBuffer, bill };
+};
+
 const getPublicInvoiceHtml = async (shareId, docType, copyType) => {
   const bill = await Bill.findOne({ shareId }).populate("client");
   if (!bill) throw new Error("Invalid share link");
@@ -128,4 +155,5 @@ module.exports = {
   sendPdfToEmail,
   getInvoiceHtml,
   getPublicInvoiceHtml,
+  getPublicPdfBuffer,
 };

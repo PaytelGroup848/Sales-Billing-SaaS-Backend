@@ -122,10 +122,41 @@ const getPublicInvoiceHtml = async (req, res) => {
     return errorResponse(res, error.message);
   }
 };
+
+const downloadPublicPdf = async (req, res) => {
+  try {
+    const { shareId } = req.params;
+    const docType = req.query.type || "tax";
+    const copyType = req.query.copyType || "Original";
+
+    const { pdfBuffer, bill } = await pdfService.getPublicPdfBuffer(
+      shareId,
+      docType,
+      copyType,
+    );
+
+    const fileName =
+      docType === "proforma"
+        ? bill.proformaNumber || bill.billNumber
+        : bill.billNumber;
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `inline; filename="${fileName}-${copyType}.pdf"`,
+    );
+    res.setHeader("Content-Length", pdfBuffer.length);
+    res.end(pdfBuffer);
+  } catch (error) {
+    console.error("Public PDF error:", error);
+    return errorResponse(res, error.message);
+  }
+};
 module.exports = {
   downloadPdf,
   downloadAndSendPdf,
   sendPdfToEmail,
   getInvoiceHtml,
   getPublicInvoiceHtml,
+  downloadPublicPdf,
 };

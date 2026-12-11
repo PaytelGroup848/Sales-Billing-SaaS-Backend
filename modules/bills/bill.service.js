@@ -903,21 +903,22 @@ const sendBillEmailToClient = async (id, userId) => {
   throw new Error("Only Draft or Approved invoices can be sent.");
 };
 
-const generateShareLink = async (billId, copyType) => {
+const generateShareLink = async (billId, copyType = "Original") => {
   const bill = await Bill.findById(billId);
   if (!bill) throw new Error("Bill not found");
 
   if (!bill.shareId) {
-    bill.shareId = crypto.randomBytes(8).toString("hex");
-    bill.shareExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    bill.shareId = crypto.randomBytes(6).toString("hex");
+    bill.shareExpiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000); // 365 days
     await bill.save();
   }
 
   const docType = bill.status === "draft" ? "proforma" : "tax";
 
-  const baseUrl = process.env.FRONTEND_URL || "https://billings.ctrlbooks.com";
+  const backendUrl =
+    process.env.BACKEND_URL || "https://billings.ctrlbooks.com";
 
-  const shareUrl = `${baseUrl}/share/${bill.shareId}?type=${docType}&copyType=${copyType}`;
+  const shareUrl = `${backendUrl}/api/pdf/share/${bill.shareId}/download?type=${docType}&copyType=${copyType}`;
 
   return shareUrl;
 };

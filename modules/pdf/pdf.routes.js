@@ -13,4 +13,6 @@ router.post("/:billId/send-to", pdfController.sendPdfToEmail);
 
 router.get("/share/:shareId", pdfController.getPublicInvoiceHtml);
 
+router.get("/share/:shareId/download", pdfController.downloadPublicPdf);
+
 module.exports = router;
