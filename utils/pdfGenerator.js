@@ -892,6 +892,7 @@ const generatePdf = async (
         "--disable-setuid-sandbox",
         "--disable-dev-shm-usage",
         "--disable-gpu",
+        "--single-process",
       ],
       timeout: 30000,
       protocolTimeout: 120000,
