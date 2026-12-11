@@ -290,7 +290,9 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
     0,
   );
   const stateSuffix = has(co.state) ? ` (${esc(co.state)})` : "";
-  const fillerCount = Math.max(1, 3 - lineItems.length);
+
+  // Dynamic filler rows to push the total row to the bottom
+  const fillerCount = Math.max(1, 4 - lineItems.length);
 
   // ---- Items table rows ----
   const itemRowsHTML = lineItems
@@ -305,23 +307,23 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
         .filter((field) => has(field.value))
         .map(
           (field) =>
-            `<div style="font-size:10px;color:#555;">${has(field.label) ? esc(field.label) + ": " : ""}${esc(field.value)}</div>`,
+            `<div style="font-size:9px;color:#555;">${has(field.label) ? esc(field.label) + ": " : ""}${esc(field.value)}</div>`,
         )
         .join("");
 
       return `
       <tr>
-        <td style="border-left:1px solid #aaa;border-right:1px solid #aaa;padding:5px 6px;text-align:center;font-size:11px;">${index + 1}</td>
-        <td style="border-right:1px solid #aaa;padding:5px 6px;">
-          <div style="font-weight:700;font-size:11px;">${esc(line.itemName || line.name || line.item?.name || "")}</div>
-          ${has(line.hsnCode) ? `<div style="font-size:10px;color:#555;">HSN: ${esc(line.hsnCode)}</div>` : ""}
+        <td style="border-left:1px solid #aaa;border-right:1px solid #aaa;padding:3px 6px;text-align:center;font-size:10px;">${index + 1}</td>
+        <td style="border-right:1px solid #aaa;padding:3px 6px;">
+          <div style="font-weight:700;font-size:10px;">${esc(line.itemName || line.name || line.item?.name || "")}</div>
+          ${has(line.hsnCode) ? `<div style="font-size:9px;color:#555;">HSN: ${esc(line.hsnCode)}</div>` : ""}
           ${customRows}
         </td>
-        <td style="border-right:1px solid #aaa;padding:5px 6px;text-align:center;font-size:11px;">${gstType === "none" ? "-" : rate + "%"}</td>
-        <td style="border-right:1px solid #aaa;padding:5px 6px;text-align:center;font-size:11px;">${qty} ${unit}</td>
-        <td style="border-right:1px solid #aaa;padding:5px 6px;text-align:right;font-size:11px;">${formatINR(line.rate)}</td>
-        <td style="border-right:1px solid #aaa;padding:5px 6px;text-align:center;font-size:11px;">${unit}</td>
-        <td style="border-right:1px solid #aaa;padding:5px 6px;text-align:right;font-weight:700;font-size:11px;">${formatINR(amount)}</td>
+        <td style="border-right:1px solid #aaa;padding:3px 6px;text-align:center;font-size:10px;">${gstType === "none" ? "-" : rate + "%"}</td>
+        <td style="border-right:1px solid #aaa;padding:3px 6px;text-align:center;font-size:10px;">${qty} ${unit}</td>
+        <td style="border-right:1px solid #aaa;padding:3px 6px;text-align:right;font-size:10px;">${formatINR(line.rate)}</td>
+        <td style="border-right:1px solid #aaa;padding:3px 6px;text-align:center;font-size:10px;">${unit}</td>
+        <td style="border-right:1px solid #aaa;padding:3px 6px;text-align:right;font-weight:700;font-size:10px;">${formatINR(amount)}</td>
       </tr>`;
     })
     .join("");
@@ -330,12 +332,12 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
   const makeTaxRow = (label, rate, amount) => `
       <tr>
         <td style="border-left:1px solid #aaa;border-right:1px solid #aaa;border-top:1px solid #aaa;"></td>
-        <td style="border-right:1px solid #aaa;border-top:1px solid #aaa;padding:5px 6px;text-align:right;font-size:10.5px;color:#333;">${label}</td>
+        <td style="border-right:1px solid #aaa;border-top:1px solid #aaa;padding:3px 6px;text-align:right;font-size:9.5px;color:#333;">${label}</td>
         <td style="border-right:1px solid #aaa;border-top:1px solid #aaa;"></td>
         <td style="border-right:1px solid #aaa;border-top:1px solid #aaa;"></td>
-        <td style="border-right:1px solid #aaa;border-top:1px solid #aaa;padding:5px 6px;text-align:center;font-size:10.5px;">${rate}</td>
-        <td style="border-right:1px solid #aaa;border-top:1px solid #aaa;padding:5px 6px;text-align:center;font-size:10.5px;">%</td>
-        <td style="border-right:1px solid #aaa;border-top:1px solid #aaa;padding:5px 6px;text-align:right;font-size:10.5px;">${formatINR(amount)}</td>
+        <td style="border-right:1px solid #aaa;border-top:1px solid #aaa;padding:3px 6px;text-align:center;font-size:9.5px;">${rate}</td>
+        <td style="border-right:1px solid #aaa;border-top:1px solid #aaa;padding:3px 6px;text-align:center;font-size:9.5px;">%</td>
+        <td style="border-right:1px solid #aaa;border-top:1px solid #aaa;padding:3px 6px;text-align:right;font-size:9.5px;">${formatINR(amount)}</td>
       </tr>`;
 
   let taxRowsHTML = "";
@@ -470,9 +472,6 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
     <strong>Tax Amount (in words):</strong> ${amountInWords(gstAmount)}
   </div>`;
 
-  // ---- Amount breakup rows ----
-  // Removed per user request
-
   const roundedTotal = Math.round(totalAmount);
   const roundDiff = round2(roundedTotal - totalAmount);
   const roundOffRowHTML =
@@ -480,12 +479,12 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
       ? `
       <tr>
         <td style="border-left:1px solid #aaa;border-right:1px solid #aaa;"></td>
-        <td style="border-right:1px solid #aaa;padding:3px 6px;text-align:right;font-size:10.5px;color:#333;">Round Off</td>
+        <td style="border-right:1px solid #aaa;padding:3px 6px;text-align:right;font-size:10px;color:#333;">Round Off</td>
         <td style="border-right:1px solid #aaa;"></td>
         <td style="border-right:1px solid #aaa;"></td>
         <td style="border-right:1px solid #aaa;"></td>
         <td style="border-right:1px solid #aaa;"></td>
-        <td style="border-right:1px solid #aaa;padding:3px 6px;text-align:right;font-size:10.5px;">${(roundDiff >= 0 ? "+" : "") + formatINR(roundDiff)}</td>
+        <td style="border-right:1px solid #aaa;padding:3px 6px;text-align:right;font-size:10px;">${(roundDiff >= 0 ? "+" : "") + formatINR(roundDiff)}</td>
       </tr>`
       : "";
 
@@ -510,15 +509,15 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
   const metaBlocks = [];
   if (has(invoiceNumber))
     metaBlocks.push(
-      `<div style="margin-bottom:6px;"><div class="label-sm">Invoice No.</div><div class="value-md">${esc(invoiceNumber)}</div></div>`,
+      `<div style="margin-bottom:4px;"><div class="label-sm">Invoice No.</div><div class="value-md">${esc(invoiceNumber)}</div></div>`,
     );
   if (billingDateStr)
     metaBlocks.push(
-      `<div style="margin-bottom:6px;"><div class="label-sm">Billing Date</div><div class="value-md">${billingDateStr}</div></div>`,
+      `<div style="margin-bottom:4px;"><div class="label-sm">Billing Date</div><div class="value-md">${billingDateStr}</div></div>`,
     );
   if (renewalDateStr)
     metaBlocks.push(
-      `<div style="margin-bottom:6px;"><div class="label-sm">Renewal Date</div><div class="value-md">${renewalDateStr}</div></div>`,
+      `<div style="margin-bottom:4px;"><div class="label-sm">Renewal Date</div><div class="value-md">${renewalDateStr}</div></div>`,
     );
   metaBlocks.push(
     `<div><div class="label-sm">Items</div><div class="value-md">${lineItems.length}</div></div>`,
@@ -619,13 +618,13 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
 
   const bankBoxHTML = hasBank
     ? `
-    <div style="flex:1;border:1px solid #aaa;padding:10px 14px;">
-      <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;letter-spacing:0.4px;margin-bottom:6px;">Company's Bank Details</div>
+    <div style="flex:1;border:1px solid #aaa;padding:8px 12px;">
+      <div style="font-size:9px;font-weight:700;text-transform:uppercase;color:#64748b;letter-spacing:0.4px;margin-bottom:4px;">Company's Bank Details</div>
       ${bankRows
         .map(
           ([label, value]) => `
-      <div style="display:flex;gap:8px;font-size:10.5px;line-height:1.7;">
-        <span style="color:#64748b;font-size:10px;min-width:100px;">${label}</span>
+      <div style="display:flex;gap:8px;font-size:9.5px;line-height:1.5;">
+        <span style="color:#64748b;font-size:9px;min-width:90px;">${label}</span>
         <span style="font-weight:600;color:#1e293b;">: ${esc(value)}</span>
       </div>`,
         )
@@ -635,17 +634,17 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
 
   const signatureBoxHTML = hasSignature
     ? `
-    <div style="${hasBank ? "width:200px;" : "width:200px;margin-left:auto;"}border:1px solid #aaa;padding:10px 14px;display:flex;flex-direction:column;justify-content:space-between;text-align:center;">
-      ${has(co.name) ? `<div style="font-size:10px;color:#334155;font-weight:700;">For ${esc(co.name)}</div>` : "<div></div>"}
-      <div style="padding:6px 0;"><img src="${signatureUrl}" alt="Authorised Signature" style="max-height:50px;max-width:100%;object-fit:contain;" /></div>
-      <div style="font-size:10px;color:#334155;border-top:1px solid #aaa;padding-top:3px;">Authorised Signatory</div>
+    <div style="${hasBank ? "width:180px;" : "width:180px;margin-left:auto;"}border:1px solid #aaa;padding:8px 12px;display:flex;flex-direction:column;justify-content:space-between;text-align:center;">
+      ${has(co.name) ? `<div style="font-size:9px;color:#334155;font-weight:700;">For ${esc(co.name)}</div>` : "<div></div>"}
+      <div style="padding:4px 0;"><img src="${signatureUrl}" alt="Authorised Signature" style="max-height:40px;max-width:100%;object-fit:contain;" /></div>
+      <div style="font-size:9px;color:#334155;border-top:1px solid #aaa;padding-top:2px;">Authorised Signatory</div>
     </div>`
     : "";
 
   const bankSignatureRowHTML =
     hasBank || hasSignature
       ? `
-  <div style="margin-top:8px;display:flex;gap:10px;align-items:stretch;page-break-inside:avoid;">
+  <div style="margin-top:6px;display:flex;gap:10px;align-items:stretch;page-break-inside:avoid;">
     ${bankBoxHTML}
     ${signatureBoxHTML}
   </div>`
@@ -682,80 +681,74 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
     /* ===== PAGE WRAPPER ===== */
     .page {
       width: 210mm;
-      padding: 5mm 14mm 0 14mm;
+      height: 297mm;
+      padding: 4mm 10mm 0 10mm;
       position: relative;
       z-index: 1;
+      overflow: hidden;
     }
 
     /* Layout table: footer space */
     .layout { width: 100%; border-collapse: collapse; }
     .layout > tbody > tr > td, .layout > tfoot > tr > td { padding: 0; vertical-align: top; }
-    .footer-space { height: 17mm; }
+    .footer-space { height: 15mm; }
     tr { page-break-inside: avoid; }
 
     .doc-footer {
-      position: fixed; left: 14mm; right: 14mm; bottom: 5mm;
-      padding-top: 8px; border-top: 1px solid #e2e8f0; background: #fff;
-      z-index: 5; font-size: 9.5px; color: #94a3b8; text-align: center; line-height: 1.5;
+      position: fixed; left: 10mm; right: 10mm; bottom: 4mm;
+      padding-top: 6px; border-top: 1px solid #e2e8f0; background: #fff;
+      z-index: 5; font-size: 8.5px; color: #94a3b8; text-align: center; line-height: 1.5;
     }
 
-    .invoice-header { position: relative; padding-bottom: 4px; margin-bottom: 6px; min-height: 52px; }
-    .company-logo { position: absolute; top: 0; left: 0; max-width: 130px; max-height: 50px; width: auto; height: auto; object-fit: contain; }
-    .invoice-title { text-align: center; font-size: 15px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #1e293b; line-height: 52px; }
+    .invoice-header { position: relative; padding-bottom: 2px; margin-bottom: 4px; min-height: 45px; }
+    .company-logo { position: absolute; top: 0; left: 0; max-width: 120px; max-height: 45px; width: auto; height: auto; object-fit: contain; }
+    .invoice-title { text-align: center; font-size: 14px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #1e293b; line-height: 45px; }
 
     /* Top info grid */
     .top-grid { display:grid; grid-template-columns: 1fr 1fr; gap:0; border:1px solid #ccc; margin-bottom:0; }
-    .top-grid .cell { padding:8px 10px; font-size:10.5px; line-height:1.55; }
+    .top-grid .cell { padding:6px 8px; font-size:9.5px; line-height:1.4; }
     .top-grid .cell.border-right { border-right:1px solid #ccc; }
     .top-grid .cell.border-bottom { border-bottom:1px solid #ccc; }
-    .company-name-top { font-size:13px; font-weight:700; color:#1e293b; margin-bottom:3px; }
-    .label-sm { font-size:9.5px; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.3px; }
-    .value-md { font-size:11.5px; font-weight:700; color:#1e293b; }
+    .company-name-top { font-size:12px; font-weight:700; color:#1e293b; margin-bottom:2px; }
+    .label-sm { font-size:8.5px; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.3px; }
+    .value-md { font-size:10.5px; font-weight:700; color:#1e293b; }
 
     /* Bill To / Ship To / Dispatch / Order : 2 x 2 grid of separate boxes */
     .party-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 6px;
-      margin-top: 6px;
+      gap: 4px;
+      margin-top: 4px;
     }
     .party-box {
       border: 1px solid #aaa;
-      padding: 8px 12px;
-      font-size: 10.5px;
-      line-height: 1.5;
+      padding: 6px 10px;
+      font-size: 9.5px;
+      line-height: 1.4;
       break-inside: avoid;
       page-break-inside: avoid;
     }
-    .party-box .section-head { margin-bottom: 3px; }
-    .section-head { font-size:9px; font-weight:700; text-transform:uppercase; color:#64748b; letter-spacing:0.4px; margin-bottom:4px; }
-    .buyer-name { font-size:13px; font-weight:700; color:#1e293b; }
+    .party-box .section-head { margin-bottom: 2px; }
+    .section-head { font-size:8.5px; font-weight:700; text-transform:uppercase; color:#64748b; letter-spacing:0.4px; margin-bottom:3px; }
+    .buyer-name { font-size:12px; font-weight:700; color:#1e293b; }
 
-    /* GST breakup table: Taxable Value | CGST | SGST/UTGST | Total Tax Amount */
-    table.gst-summary { width:100%; border-collapse:collapse; margin-top:8px; page-break-inside:avoid; break-inside:avoid; }
-    table.gst-summary th { border:1px solid #aaa; background:#f1f5f9; padding:5px 8px; font-size:9px; font-weight:700; text-transform:uppercase; color:#475569; text-align:center; vertical-align:middle; }
-    table.gst-summary td { border:1px solid #aaa; padding:5px 8px; font-size:10.5px; color:#1e293b; text-align:right; }
+    /* GST breakup table */
+    table.gst-summary { width:100%; border-collapse:collapse; margin-top:6px; page-break-inside:avoid; break-inside:avoid; }
+    table.gst-summary th { border:1px solid #aaa; background:#f1f5f9; padding:4px 6px; font-size:8.5px; font-weight:700; text-transform:uppercase; color:#475569; text-align:center; vertical-align:middle; }
+    table.gst-summary td { border:1px solid #aaa; padding:4px 6px; font-size:9.5px; color:#1e293b; text-align:right; }
     table.gst-summary td.c { text-align:center; }
     table.gst-summary tr.gst-total td { background:#ebebeb; font-weight:700; }
-    .tax-words { border:1px solid #aaa; border-top:none; padding:5px 8px; font-size:10.5px; background:#f1f5f9; page-break-inside:avoid; break-inside:avoid; }
+    .tax-words { border:1px solid #aaa; border-top:none; padding:4px 6px; font-size:9.5px; background:#f1f5f9; page-break-inside:avoid; break-inside:avoid; }
 
-    .terms-title { font-size:12px; font-weight:700; color:#1e293b; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:2px; padding-bottom:4px; margin-top:7px; border-bottom:1px solid #D5D5D5; }
-    .terms-subtitle { font-size:10px; color:#64748b; margin-bottom:8px; }
+    .terms-title { font-size:11px; font-weight:700; color:#1e293b; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:2px; padding-bottom:2px; margin-top:5px; border-bottom:1px solid #D5D5D5; }
+    .terms-subtitle { font-size:9px; color:#64748b; margin-bottom:4px; }
   </style>
 </head>
 <body>
 
 <div class="page">
 
-  ${
-    isPaid
-      ? `
-  <div style="position: absolute; top: 35mm; left: 168mm; transform: translate(-50%, -50%); z-index: 10; pointer-events: none; border: 5px solid #4CAF50; border-radius: 12px; padding: 8px 18px; text-align: center; opacity: 0.60;">
-    <div style="font-size:18px;font-weight:900;color:#4CAF50;letter-spacing:2px;line-height:1;">PAID</div>
-    <div style="font-size:8px;font-weight:700;color:#4CAF50;letter-spacing:1px;">APPROVED</div>
-  </div>`
-      : ""
-  }
+
 
   <table class="layout">
     <tbody>
@@ -777,16 +770,16 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
   ${partyGridHTML}
 
   <!-- Items Table -->
-  <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:11px;">
+  <table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:10px;">
     <thead>
       <tr style="background:#F1F5F9;">
-        <th style="border:1px solid #aaa;padding:5px 6px;text-align:center;width:5%;font-size:10px;">Sl<br>No.</th>
-        <th style="border:1px solid #aaa;padding:5px 6px;text-align:center;width:34%;font-size:10px;">Description</th>
-        <th style="border:1px solid #aaa;padding:5px 6px;text-align:center;width:8%;font-size:10px;">${gstType === "vat" ? "VAT" : "GST"}<br>Rate</th>
-        <th style="border:1px solid #aaa;padding:5px 6px;text-align:center;width:11%;font-size:10px;">Quantity</th>
-        <th style="border:1px solid #aaa;padding:5px 6px;text-align:right;width:13%;font-size:10px;">Rate</th>
-        <th style="border:1px solid #aaa;padding:5px 6px;text-align:center;width:7%;font-size:10px;">per</th>
-        <th style="border:1px solid #aaa;padding:5px 6px;text-align:right;width:14%;font-size:10px;">Amount</th>
+        <th style="border:1px solid #aaa;padding:4px 5px;text-align:center;width:5%;font-size:9px;">Sl<br>No.</th>
+        <th style="border:1px solid #aaa;padding:4px 5px;text-align:center;width:34%;font-size:9px;">Description</th>
+        <th style="border:1px solid #aaa;padding:4px 5px;text-align:center;width:8%;font-size:9px;">${gstType === "vat" ? "VAT" : "GST"}<br>Rate</th>
+        <th style="border:1px solid #aaa;padding:4px 5px;text-align:center;width:11%;font-size:9px;">Quantity</th>
+        <th style="border:1px solid #aaa;padding:4px 5px;text-align:right;width:13%;font-size:9px;">Rate</th>
+        <th style="border:1px solid #aaa;padding:4px 5px;text-align:center;width:7%;font-size:9px;">per</th>
+        <th style="border:1px solid #aaa;padding:4px 5px;text-align:right;width:14%;font-size:9px;">Amount</th>
       </tr>
     </thead>
     <tbody>
@@ -794,7 +787,7 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
       ${Array(fillerCount)
         .fill(
           `
-        <tr style="height:18px;">
+        <tr style="height:15px;">
           <td style="border-left:1px solid #aaa;border-right:1px solid #aaa;"></td>
           <td style="border-right:1px solid #aaa;"></td>
           <td style="border-right:1px solid #aaa;"></td>
@@ -809,19 +802,19 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
       ${roundOffRowHTML}
       <!-- Total row -->
       <tr style="background:#F1F5F9;border-top:2px solid #aaa;">
-        <td style="border:1px solid #aaa;padding:6px;"></td>
-        <td style="border:1px solid #aaa;padding:6px;font-weight:700;font-size:11px;">Total</td>
+        <td style="border:1px solid #aaa;padding:5px;"></td>
+        <td style="border:1px solid #aaa;padding:5px;font-weight:700;font-size:10px;">Total</td>
         <td style="border:1px solid #aaa;"></td>
-        <td style="border:1px solid #aaa;padding:6px;text-align:center;font-weight:700;font-size:11px;">${totalQty} ${has(lineItems[0]?.units) ? esc(lineItems[0].units) : "No."}</td>
+        <td style="border:1px solid #aaa;padding:5px;text-align:center;font-weight:700;font-size:10px;">${totalQty} ${has(lineItems[0]?.units) ? esc(lineItems[0].units) : "No."}</td>
         <td style="border:1px solid #aaa;"></td>
         <td style="border:1px solid #aaa;"></td>
-        <td style="border:1px solid #aaa;padding:6px;text-align:right;font-weight:700;font-size:12px;">₹ ${formatINR(roundedTotal)}</td>
+        <td style="border:1px solid #aaa;padding:5px;text-align:right;font-weight:700;font-size:11px;">₹ ${formatINR(roundedTotal)}</td>
       </tr>
     </tbody>
   </table>
 
   <!-- Amount in Words -->
-  <div style="border:1px solid #aaa;border-top:none;display:flex;justify-content:space-between;padding:5px 8px;font-size:10.5px;background:#F1F5F9;">
+  <div style="border:1px solid #aaa;border-top:none;display:flex;justify-content:space-between;padding:4px 6px;font-size:9.5px;background:#F1F5F9;">
     <span><strong>Amount Chargeable (in words):</strong> &nbsp; ${amountInWords(roundedTotal)}</span>
     <span style="color:#555;font-style:italic;">E. &amp; O.E.</span>
   </div>
@@ -838,7 +831,7 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
   <div style="page-break-inside:avoid;">
     <div class="terms-title">Terms &amp; Conditions</div>
     <div class="terms-subtitle">${termsSubtitleParts.join(" &nbsp;|&nbsp; ")}</div>
-    <div style="font-size:10px;color:#334155;line-height:1.5;white-space:pre-wrap;">${esc(termsText)}</div>
+    <div style="font-size:9px;color:#334155;line-height:1.4;white-space:pre-wrap;">${esc(termsText)}</div>
   </div>`
       : ""
   }
@@ -855,9 +848,9 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
 <!-- Footer: fixed at bottom of every page -->
 <div class="doc-footer">
   ${footerParts.length ? `<div>${footerParts.join(" &nbsp;|&nbsp; ")}</div>` : ""}
-  <div style="margin-top:5px;display:flex;align-items:center;justify-content:center;gap:5px;">
+  <div style="margin-top:4px;display:flex;align-items:center;justify-content:center;gap:5px;">
     <span>This invoice is generated by</span>
-    ${CTRLBOOKS_LOGO ? `<img src="${CTRLBOOKS_LOGO}" alt="CtrlBooks" style="height:14px;width:auto;object-fit:contain;" />` : ""}
+    ${CTRLBOOKS_LOGO ? `<img src="${CTRLBOOKS_LOGO}" alt="CtrlBooks" style="height:12px;width:auto;object-fit:contain;" />` : ""}
     <a href="https://www.ctrlbooks.com" style="color:#475569;font-weight:700;text-decoration:none;">www.ctrlbooks.com</a>
     <span>software</span>
   </div>
