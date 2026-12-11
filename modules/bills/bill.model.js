@@ -38,9 +38,6 @@ const snapshotBankSchema = new mongoose.Schema(
   { _id: false },
 );
 
-// A single line item on the bill. Values are snapshotted so later edits to the
-// master Item never change an existing invoice. `item` keeps the master link so
-// bill-line edits can optionally sync back to the master Item.
 const billItemSchema = new mongoose.Schema(
   {
     item: { type: mongoose.Schema.Types.ObjectId, ref: "Item" },
@@ -65,9 +62,7 @@ const billItemSchema = new mongoose.Schema(
 );
 
 const billSchema = new mongoose.Schema(
-  
   {
-      
     tenantId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -142,32 +137,32 @@ const billSchema = new mongoose.Schema(
     },
     reminderSent: {
       type: [String],
-      default: []
+      default: [],
     },
     renewalAlertsStopped: {
       type: Boolean,
-      default: false
+      default: false,
     },
     renewalAlertsStoppedAt: {
-      type: Date
+      type: Date,
     },
     clientRenewed: {
       type: Boolean,
-      default: false
+      default: false,
     },
     clientRenewedAt: {
-      type: Date
+      type: Date,
     },
     renewed: {
       type: Boolean,
-      default: false
+      default: false,
     },
     renewedAt: {
-      type: Date
+      type: Date,
     },
     parentBill: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "Bill"
+      ref: "Bill",
     },
     approvedBy: {
       type: mongoose.Schema.Types.ObjectId,
@@ -198,12 +193,33 @@ const billSchema = new mongoose.Schema(
       ref: "User",
     },
     isLost: { type: Boolean, default: false },
-    lostReason: { type: String, default: '' },
+    lostReason: { type: String, default: "" },
     lostMarkedAt: { type: Date },
-    lostMarkedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    lostMarkedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     // Snapshot of the company + bank selected when the bill was created.
     companySnapshot: { type: snapshotCompanySchema, default: null },
     bankSnapshot: { type: snapshotBankSchema, default: null },
+
+    consignee: {
+      name: String,
+      country: String,
+      state: String,
+      postalCode: String,
+      gstin: String,
+      address: String,
+    },
+    dispatchDetails: {
+      from: String,
+      through: String,
+      vehicleNo: String,
+      documentNo: String,
+      date: String,
+    },
+    orderDetails: {
+      orderNo: String,
+      orderDate: String,
+      termsOfDelivery: String,
+    },
   },
   {
     timestamps: true,

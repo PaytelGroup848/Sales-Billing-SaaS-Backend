@@ -193,7 +193,7 @@ const syncMasterItems = async (
 
         await ItemHistory.create({
           item: master._id,
-          tenantId: user.tenantId || user.id, 
+          tenantId: user.tenantId || user.id,
           action: "updated",
           changes,
           reason,
@@ -294,6 +294,9 @@ const createBill = async (billData, user) => {
     approvedAt: isAutoApproved ? new Date() : undefined,
     companySnapshot,
     bankSnapshot,
+    consignee: billData.consignee || {},
+    dispatchDetails: billData.dispatchDetails || {},
+    orderDetails: billData.orderDetails || {},
   });
 
   await bill.save();
@@ -569,9 +572,9 @@ const getBills = async (query, user) => {
 const getBillStats = async (user) => {
   const roleFilter = {};
 
-    if (user.role !== ROLES.MASTER_ADMIN) {
-      roleFilter.tenantId = user.tenantId || user.id;
-    }
+  if (user.role !== ROLES.MASTER_ADMIN) {
+    roleFilter.tenantId = user.tenantId || user.id;
+  }
 
   if (user.role === ROLES.SALES) {
     roleFilter.createdBy = user.id;
