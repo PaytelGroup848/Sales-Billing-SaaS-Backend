@@ -56,8 +56,8 @@ const createDefaultSuperAdmin = async () => {
     if (existingSuperAdmin) {
       const superAdmin = new User({
         name: "Super Admin",
-        email: "himanshu@gmail.com",
-        password: "Himanshu@123",
+        email: "billings@ctrlbooks.com",
+        password: "Ctrlbooks@123",
         role: ROLES.SUPERADMIN,
       });
       await superAdmin.save();
