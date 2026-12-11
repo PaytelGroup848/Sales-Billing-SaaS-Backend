@@ -1,10 +1,11 @@
-const mongoose = require("mongoose");
+const mongoose = require("mongoose"); 
 const Client = require("./client.model");
 const User = require("../users/user.model");
 const Bill = require("../bills/bill.model");
 const { ROLES } = require("../../constants/roles");
 
 const createClient = async (clientData, user) => {
+
   const duplicates = await findDuplicateFields(clientData, null, user);
   if (duplicates.length) {
     throw new Error(duplicateMessage(duplicates));
@@ -59,6 +60,7 @@ const findDuplicateFields = async (
     })),
   };
 
+
   if (user && user.role !== ROLES.MASTER_ADMIN) {
     query.tenantId = user.tenantId || user.id;
   }
@@ -109,6 +111,7 @@ const getClients = async (query, user) => {
 
   const baseFilter = {};
 
+
   if (user.role !== ROLES.MASTER_ADMIN) {
     baseFilter.tenantId = user.tenantId || user.id;
   }
@@ -125,10 +128,8 @@ const getClients = async (query, user) => {
 
   const filter = { ...baseFilter };
 
-  // 👇 FIX: Sirf tab >0 lagao jab balanceType (To Pay / To Collect) ho
   if (balanceType) {
     filter.openingBalanceType = balanceType;
-    filter.openingBalance = { $gt: 0 };
   }
 
   if (partyType === "Customer") {
@@ -155,14 +156,8 @@ const getClients = async (query, user) => {
       .skip((page - 1) * limit),
     User.find({ role: ROLES.SALES }, "name email"),
     Client.aggregate([
-      // 👇 Summary ke liye alag se filter banao
-      {
-        $match: {
-          ...castForAggregate(baseFilter),
-          // Summary me sirf >0 balance wale count karo, par ye "All" card ke liye nahi hai
-          // "All" card ke liye hum saare clients count karenge
-        },
-      },
+
+      { $match: castForAggregate(baseFilter) },
       {
         $group: {
           _id: "$openingBalanceType",
@@ -222,6 +217,7 @@ const getClients = async (query, user) => {
   };
 };
 
+
 const getClientById = async (id, user) => {
   const query = { _id: id };
 
@@ -240,6 +236,7 @@ const getClientById = async (id, user) => {
 };
 
 const updateClient = async (id, updateData, user) => {
+
   const query = { _id: id };
   if (user.role !== ROLES.MASTER_ADMIN) {
     query.tenantId = user.tenantId || user.id;
@@ -267,6 +264,7 @@ const updateClient = async (id, updateData, user) => {
 };
 
 const deleteClient = async (id, user) => {
+
   const query = { _id: id };
   if (user && user.role !== ROLES.MASTER_ADMIN) {
     query.tenantId = user.tenantId || user.id;
