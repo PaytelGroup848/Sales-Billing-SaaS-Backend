@@ -83,7 +83,7 @@ const createCompany = async (data, user) => {
   return company;
 };
 
-const updateCompany = async (id, data) => {
+const updateCompany = async (id, data, user) => {
   const company = await Company.findById(id);
   if (!company) {
     throw new Error("Company not found");

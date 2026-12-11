@@ -35,7 +35,7 @@ const updateCompany = async (req, res) => {
     const company = await companyService.updateCompany(
       req.params.id,
       req.body,
-      req.user, // 👈 user pass
+      req.user, 
     );
     return successResponse(res, company, "Company updated successfully");
   } catch (error) {
