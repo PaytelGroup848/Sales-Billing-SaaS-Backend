@@ -125,8 +125,14 @@ const getClients = async (query, user) => {
 
   const filter = { ...baseFilter };
 
+  // 👇 YEH NAYA FIX HAI: Normal list me sirf > 0 balance wale clients dikhayein
+  if (!includeAllClients) {
+    filter.openingBalance = { $gt: 0 };
+  }
+
   if (balanceType) {
     filter.openingBalanceType = balanceType;
+    // Ye condition ab yahan bhi rahegi, par base wali >0 condition se conflict nahi karegi
     filter.openingBalance = { $gt: 0 };
   }
 
@@ -154,15 +160,17 @@ const getClients = async (query, user) => {
       .skip((page - 1) * limit),
     User.find({ role: ROLES.SALES }, "name email"),
     Client.aggregate([
-      { $match: castForAggregate(baseFilter) },
+      {
+        $match: {
+          ...castForAggregate(baseFilter),
+          // 👇 Summary me bhi hamesha > 0 balance wale count karo
+          openingBalance: { $gt: 0 },
+        },
+      },
       {
         $group: {
           _id: "$openingBalanceType",
-          count: {
-            $sum: {
-              $cond: [{ $gt: ["$openingBalance", 0] }, 1, 0],
-            },
-          },
+          count: { $sum: 1 }, // Ab $cond ki zarurat nahi, kyunki match me hi filter kar diya
           amount: { $sum: "$openingBalance" },
         },
       },
