@@ -11,4 +11,6 @@ router.post("/:billId/send", pdfController.downloadAndSendPdf);
 // NEW: Send PDF to custom email
 router.post("/:billId/send-to", pdfController.sendPdfToEmail);
 
+router.get("/share/:shareId", pdfController.getPublicInvoiceHtml);
+
 module.exports = router;

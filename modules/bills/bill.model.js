@@ -220,6 +220,8 @@ const billSchema = new mongoose.Schema(
       orderDate: String,
       termsOfDelivery: String,
     },
+    shareId: { type: String, unique: true, sparse: true },
+    shareExpiresAt: { type: Date },
   },
   {
     timestamps: true,

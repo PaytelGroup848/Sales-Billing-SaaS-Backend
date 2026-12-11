@@ -53,6 +53,8 @@ router.patch(
 // Get renewal alert status
 router.get("/:id/alert-status", billController.getRenewalAlertStatus);
 
+router.post("/:id/share-link", billController.generateShareLink);
+
 router.get(
   "/revenue/stats",
 

@@ -366,6 +366,19 @@ const exportBillsExcel = async (req, res) => {
   }
 };
 
+const generateShareLink = async (req, res) => {
+  try {
+    const { copyType } = req.body;
+    const url = await billService.generateShareLink(
+      req.params.id,
+      copyType || "Original",
+    );
+    return successResponse(res, { url }, "Share link generated");
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
+};
+
 module.exports = {
   createBill,
   getBills,
@@ -381,4 +394,5 @@ module.exports = {
   stopRenewalAlerts,
   getRenewalAlertStatus,
   exportBillsExcel,
+  generateShareLink,
 };

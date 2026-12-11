@@ -7,6 +7,7 @@ const { ROLES } = require("../../constants/roles");
 const { generatePdf } = require("../../utils/pdfGenerator");
 const { sendBillEmail } = require("../../utils/email");
 const companyService = require("../company/company.service");
+const crypto = require("crypto");
 
 const GST_TYPES = ["igst", "cgst_sgst", "vat", "none"];
 
@@ -75,11 +76,6 @@ const getFinancialYear = (date = new Date()) => {
   return `${String(startYear).slice(-2)}-${String(startYear + 1).slice(-2)}`;
 };
 
-// A company can configure its invoice-number format as a free-form string such
-// as "INV-ORG-2026-001" or "PFTPL/26-27/0450". The trailing digits are the
-// running counter, everything before them is the literal prefix, and the number
-// of digits sets the zero padding. Returns null when there are no trailing
-// digits to work with.
 const parseNumberFormat = (value) => {
   const raw = String(value ?? "").trim();
   const match = raw.match(/^(.*?)(\d+)$/);
@@ -907,6 +903,25 @@ const sendBillEmailToClient = async (id, userId) => {
   throw new Error("Only Draft or Approved invoices can be sent.");
 };
 
+const generateShareLink = async (billId, copyType) => {
+  const bill = await Bill.findById(billId);
+  if (!bill) throw new Error("Bill not found");
+
+  if (!bill.shareId) {
+    bill.shareId = crypto.randomBytes(8).toString("hex");
+    bill.shareExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    await bill.save();
+  }
+
+  const docType = bill.status === "draft" ? "proforma" : "tax";
+
+  const baseUrl = process.env.FRONTEND_URL || "https://billings.ctrlbooks.com";
+
+  const shareUrl = `${baseUrl}/share/${bill.shareId}?type=${docType}&copyType=${copyType}`;
+
+  return shareUrl;
+};
+
 module.exports = {
   createBill,
   getBills,
@@ -919,4 +934,5 @@ module.exports = {
   approveBill,
   sendForCorrection,
   sendBillEmailToClient,
+  generateShareLink,
 };

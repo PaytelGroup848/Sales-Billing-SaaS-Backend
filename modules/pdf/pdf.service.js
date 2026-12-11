@@ -5,7 +5,7 @@ const companyService = require("../company/company.service");
 const { generateHTML } = require("../../utils/pdfGenerator");
 
 
-const buildInvoicePdf = async (bill, docType) => {
+const buildInvoicePdf = async (bill, docType, copyType) => {
   let company = bill.companySnapshot?.name ? bill.companySnapshot : null;
   let bank = bill.bankSnapshot?.bankName ? bill.bankSnapshot : null;
 
@@ -16,15 +16,18 @@ const buildInvoicePdf = async (bill, docType) => {
     bank = await companyService.getDefaultBank(company?._id);
   }
 
-  return generatePdf(bill, bill.client, company || {}, bank || {}, { docType });
+  return generatePdf(bill, bill.client, company || {}, bank || {}, {
+    docType,
+    copyType,
+  });
 };
 
-const downloadPdf = async (billId, docType) => {
+const downloadPdf = async (billId, docType, copyType = "Original") => {
   const bill = await Bill.findById(billId).populate("client");
   if (!bill) throw new Error("Bill not found");
   if (!bill.client) throw new Error("Client not found for this bill");
 
-  const pdfBuffer = await buildInvoicePdf(bill, docType);
+  const pdfBuffer = await buildInvoicePdf(bill, docType, copyType);
 
   return { pdfBuffer: Buffer.from(pdfBuffer), bill, docType };
 };
@@ -81,7 +84,7 @@ const sendPdfToEmail = async (billId, email) => {
 };
 
 
-const getInvoiceHtml = async (billId, docType) => {
+const getInvoiceHtml = async (billId, docType, copyType) => {
   const bill = await Bill.findById(billId).populate("client");
   if (!bill) throw new Error("Bill not found");
   if (!bill.client) throw new Error("Client not found for this bill");
@@ -93,8 +96,29 @@ const getInvoiceHtml = async (billId, docType) => {
 
   const html = generateHTML(bill, bill.client, company || {}, bank || {}, {
     docType,
+    copyType,
   });
 
+  return { html, bill };
+};
+
+const getPublicInvoiceHtml = async (shareId, docType, copyType) => {
+  const bill = await Bill.findOne({ shareId }).populate("client");
+  if (!bill) throw new Error("Invalid share link");
+
+  if (bill.shareExpiresAt && new Date() > bill.shareExpiresAt) {
+    throw new Error("Share link expired");
+  }
+
+  let company = bill.companySnapshot?.name ? bill.companySnapshot : null;
+  let bank = bill.bankSnapshot?.bankName ? bill.bankSnapshot : null;
+  if (!company) company = await companyService.getDefaultCompany();
+  if (!bank) bank = await companyService.getDefaultBank(company?._id);
+
+  const html = generateHTML(bill, bill.client, company || {}, bank || {}, {
+    docType,
+    copyType,
+  });
   return { html, bill };
 };
 
@@ -103,4 +127,5 @@ module.exports = {
   downloadAndSendPdf,
   sendPdfToEmail,
   getInvoiceHtml,
+  getPublicInvoiceHtml,
 };

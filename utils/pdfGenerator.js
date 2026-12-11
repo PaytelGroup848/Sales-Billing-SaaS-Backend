@@ -203,6 +203,19 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
     : bill.status === "draft";
   const isPaid = !isProforma && bill.status === "approved";
 
+  const copyType = options.copyType || "Original"; 
+  let invoiceTitle = "TAX INVOICE";
+
+  if (isProforma) {
+    invoiceTitle = "PROFORMA INVOICE";
+  } else if (copyType === "Duplicate") {
+    invoiceTitle = "DUPLICATE TAX INVOICE";
+  } else if (copyType === "Challan") {
+    invoiceTitle = "CHALLAN";
+  } else {
+    invoiceTitle = "TAX INVOICE"; // Default
+  }
+
   const invoiceNumber = isProforma
     ? bill.proformaNumber || bill.billNumber || ""
     : bill.billNumber;
@@ -757,7 +770,7 @@ const generateHTML = (bill, client, company = {}, bank = {}, options = {}) => {
 
   <div class="invoice-header">
     ${logoUrl ? `<img class="company-logo" src="${logoUrl}" alt="${esc(co.name || "Logo")}" />` : ""}
-    <div class="invoice-title">${isProforma ? "Proforma Invoice" : "Tax Invoice"}</div>
+   <div class="invoice-title">${invoiceTitle}</div>
   </div>
 
   <!-- Top grid: Company info + Invoice details -->

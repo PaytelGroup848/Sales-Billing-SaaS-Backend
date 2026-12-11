@@ -4,9 +4,13 @@ const { errorResponse, successResponse } = require("../../utils/apiResponse");
 const downloadPdf = async (req, res) => {
   try {
     const docType = req.query.type;
+    // 👇 copyType read karo download ke waqt bhi
+    const copyType = req.query.copyType || "Original";
+
     const { pdfBuffer, bill } = await pdfService.downloadPdf(
       req.params.billId,
       docType,
+      copyType, // 👈 Service ko pass karo
     );
 
     const buffer = Buffer.isBuffer(pdfBuffer)
@@ -21,7 +25,7 @@ const downloadPdf = async (req, res) => {
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="${fileName}.pdf"`,
+      `attachment; filename="${fileName}-${copyType}.pdf"`,
     );
     res.setHeader("Content-Length", buffer.length);
     res.end(buffer);
@@ -82,9 +86,13 @@ const sendPdfToEmail = async (req, res) => {
 const getInvoiceHtml = async (req, res) => {
   try {
     const docType = req.query.type;
+
+    const copyType = req.query.copyType || "Original";
+
     const { html } = await pdfService.getInvoiceHtml(
       req.params.billId,
       docType,
+      copyType,
     );
 
     res.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -95,9 +103,29 @@ const getInvoiceHtml = async (req, res) => {
   }
 };
 
+const getPublicInvoiceHtml = async (req, res) => {
+  try {
+    const { shareId } = req.params;
+    const docType = req.query.type || "tax";
+    const copyType = req.query.copyType || "Original";
+
+    const { html } = await pdfService.getPublicInvoiceHtml(
+      shareId,
+      docType,
+      copyType,
+    );
+
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(html);
+  } catch (error) {
+    console.error("Public HTML error:", error);
+    return errorResponse(res, error.message);
+  }
+};
 module.exports = {
   downloadPdf,
   downloadAndSendPdf,
   sendPdfToEmail,
   getInvoiceHtml,
+  getPublicInvoiceHtml,
 };
