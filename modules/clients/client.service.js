@@ -1,11 +1,10 @@
-const mongoose = require("mongoose"); 
+const mongoose = require("mongoose");
 const Client = require("./client.model");
 const User = require("../users/user.model");
 const Bill = require("../bills/bill.model");
 const { ROLES } = require("../../constants/roles");
 
 const createClient = async (clientData, user) => {
-
   const duplicates = await findDuplicateFields(clientData, null, user);
   if (duplicates.length) {
     throw new Error(duplicateMessage(duplicates));
@@ -60,7 +59,6 @@ const findDuplicateFields = async (
     })),
   };
 
-
   if (user && user.role !== ROLES.MASTER_ADMIN) {
     query.tenantId = user.tenantId || user.id;
   }
@@ -111,7 +109,6 @@ const getClients = async (query, user) => {
 
   const baseFilter = {};
 
-
   if (user.role !== ROLES.MASTER_ADMIN) {
     baseFilter.tenantId = user.tenantId || user.id;
   }
@@ -128,8 +125,10 @@ const getClients = async (query, user) => {
 
   const filter = { ...baseFilter };
 
+  // 👇 Table Filter: Sirf tab >0 lagao jab balanceType ho
   if (balanceType) {
     filter.openingBalanceType = balanceType;
+    filter.openingBalance = { $gt: 0 };
   }
 
   if (partyType === "Customer") {
@@ -147,40 +146,63 @@ const getClients = async (query, user) => {
     ];
   }
 
-  const [total, clients, salesPersons, summaryRows] = await Promise.all([
-    Client.countDocuments(filter),
-    Client.find(filter)
-      .populate("createdBy", "name email")
-      .sort({ createdAt: -1 })
-      .limit(limit * 1)
-      .skip((page - 1) * limit),
-    User.find({ role: ROLES.SALES }, "name email"),
-    Client.aggregate([
+  const aggBaseFilter = castForAggregate(baseFilter);
 
-      { $match: castForAggregate(baseFilter) },
-      {
-        $group: {
-          _id: "$openingBalanceType",
-          count: { $sum: 1 },
-          amount: { $sum: "$openingBalance" },
+  // 👇 Yahan Hum Dono Aggregations Alag Kar Rahe Hain
+  const [total, clients, salesPersons, allSummaryData, balanceSummaryData] =
+    await Promise.all([
+      Client.countDocuments(filter),
+      Client.find(filter)
+        .populate("createdBy", "name email")
+        .sort({ createdAt: -1 })
+        .limit(limit * 1)
+        .skip((page - 1) * limit),
+      User.find({ role: ROLES.SALES }, "name email"),
+
+      // 1. ALL CARD: Saare clients (no condition)
+      Client.aggregate([
+        { $match: aggBaseFilter },
+        {
+          $group: {
+            _id: null,
+            count: { $sum: 1 },
+            amount: { $sum: "$openingBalance" },
+          },
         },
-      },
-    ]),
-  ]);
+      ]),
 
+      // 2. TO PAY / TO COLLECT CARDS: Sirf >0 balance wale
+      Client.aggregate([
+        { $match: { ...aggBaseFilter, openingBalance: { $gt: 0 } } },
+        {
+          $group: {
+            _id: "$openingBalanceType",
+            count: { $sum: 1 },
+            amount: { $sum: "$openingBalance" },
+          },
+        },
+      ]),
+    ]);
+
+  // Summary Build Karo
   const summary = {
     all: { count: 0, amount: 0 },
     toCollect: { count: 0, amount: 0 },
     toPay: { count: 0, amount: 0 },
   };
 
-  summaryRows.forEach((row) => {
+  // All card me saare clients daalo
+  if (allSummaryData.length > 0) {
+    summary.all = {
+      count: allSummaryData[0].count || 0,
+      amount: allSummaryData[0].amount || 0,
+    };
+  }
+
+  // To Pay / To Collect cards
+  balanceSummaryData.forEach((row) => {
     const count = row.count || 0;
     const amount = row.amount || 0;
-
-    summary.all.count += count;
-    summary.all.amount += amount;
-
     if (row._id === "To Collect") {
       summary.toCollect = { count, amount };
     } else if (row._id === "To Pay") {
@@ -217,7 +239,6 @@ const getClients = async (query, user) => {
   };
 };
 
-
 const getClientById = async (id, user) => {
   const query = { _id: id };
 
@@ -236,7 +257,6 @@ const getClientById = async (id, user) => {
 };
 
 const updateClient = async (id, updateData, user) => {
-
   const query = { _id: id };
   if (user.role !== ROLES.MASTER_ADMIN) {
     query.tenantId = user.tenantId || user.id;
@@ -264,7 +284,6 @@ const updateClient = async (id, updateData, user) => {
 };
 
 const deleteClient = async (id, user) => {
-
   const query = { _id: id };
   if (user && user.role !== ROLES.MASTER_ADMIN) {
     query.tenantId = user.tenantId || user.id;

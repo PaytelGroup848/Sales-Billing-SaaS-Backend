@@ -82,7 +82,7 @@ const userSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: "User",
     index: true,
-    default: null, 
+    default: null,
   },
 
   restrictOutsideHours: {
@@ -107,7 +107,7 @@ userSchema.set("toJSON", {
   },
 });
 
-userSchema.index({ email: 1 });
+// userSchema.index({ email: 1 });
 userSchema.index({ role: 1 });
 userSchema.index({ isActive: 1 });
 
