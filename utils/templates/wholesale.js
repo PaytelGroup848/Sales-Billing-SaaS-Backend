@@ -36,6 +36,17 @@ const fileToDataUri = (p) => {
 // FSSAI logo (public/fssai.png)
 const FSSAI_LOGO = fileToDataUri("fssai.png");
 
+// Column widths in percent (must add up to 100)
+const COLS = [4, 21, 7, 7, 6, 5, 7, 4, 8, 4, 6, 4, 6, 4, 7];
+
+// Vertical line positions (cumulative %), excluding the last column edge
+const COL_EDGES = COLS.slice(0, -1).reduce((acc, w) => {
+  acc.push((acc.length ? acc[acc.length - 1] : 0) + w);
+  return acc;
+}, []);
+
+const COLGROUP = `<colgroup>${COLS.map((w) => `<col style="width:${w}%"/>`).join("")}</colgroup>`;
+
 module.exports = (data) => {
   const {
     bill,
@@ -46,7 +57,6 @@ module.exports = (data) => {
     lineItems,
     totalQty,
     totalUnit,
-    fillerCount,
     gstType,
     baseAmount,
     roundedTotal,
@@ -59,7 +69,6 @@ module.exports = (data) => {
     dispatch,
     bankRows,
     hasBank,
-    hasSignature,
     billingDateStr,
     renewalDateStr,
     termsText,
@@ -82,21 +91,33 @@ module.exports = (data) => {
     0,
   );
 
+  // Sale type label, e.g. "GST SALE CENTRAL 5%"
+  const uniformRate = taxGroups.length === 1 ? ` ${taxGroups[0].rate}%` : "";
+  let saleType = "GST SALE";
+  if (gstType === "igst") saleType = `GST SALE CENTRAL${uniformRate}`;
+  else if (gstType === "cgst_sgst") saleType = `GST SALE LOCAL${uniformRate}`;
+  else if (gstType === "vat") saleType = `VAT SALE${uniformRate}`;
+
+  // Place of supply = customer's state (fallback: company state)
+  const placeOfSupply = billTo?.state || billTo?.stateName || co.state || "";
+
   // Party block
   const partyBlock = (title, party) => {
     if (!party) return "";
+    const state = party.state || party.stateName || "";
+    const stateCode = party.stateCode || party.code || "";
     return `
       <div class="party-block">
         <div class="party-title">${title}</div>
         ${has(party.name) ? `<div class="party-name">${esc(party.name)}</div>` : ""}
         ${has(party.address) ? `<div class="party-line">${esc(party.address)}</div>` : ""}
-        <div class="party-row"><span>State</span><b>: ${esc(party.state || "")}</b></div>
-        <div class="party-row"><span>State Code</span><b>: ${esc(party.stateCode || "")}</b></div>
+        <div class="party-row"><span>State</span><b>: ${esc(state)}</b></div>
+        <div class="party-row"><span>State Code</span><b>: ${esc(stateCode)}</b></div>
         <div class="party-row"><span>GSTIN No.</span><b>: ${esc(party.gstin || "")}</b></div>
       </div>`;
   };
 
-  // Item rows — Batch No. in its own column, NOT in description
+  // Item rows (Batch No. has its own column)
   const itemRowsHTML = lineItems
     .map((line, index) => {
       const rate = rateOf(line);
@@ -105,7 +126,6 @@ module.exports = (data) => {
       const unit = has(line.units) ? esc(line.units) : "NOS";
       const hsn = has(line.hsnCode) ? esc(line.hsnCode) : "—";
 
-      // Batch field (customFields se)
       const batchField = (line.customFields || []).find(
         (f) =>
           (f.key || "").toLowerCase() === "batch" ||
@@ -129,7 +149,6 @@ module.exports = (data) => {
       const igstRate = isIgst || isVat ? rate : 0;
       const igstAmt = isIgst || isVat ? taxAmt : 0;
 
-      // Remaining custom fields (batch ko chhod kar) description ke andar
       const customSub = (line.customFields || [])
         .filter(
           (f) =>
@@ -164,12 +183,8 @@ module.exports = (data) => {
     })
     .join("");
 
-  const fillerRowsHTML = Array(fillerCount)
-    .fill(`<tr class="filler"><td colspan="15">&nbsp;</td></tr>`)
-    .join("");
-
   const totalRowHTML = `
-    <tr class="total-row">
+    <tr>
       <td class="c"></td>
       <td>TOTAL</td>
       <td class="c"></td>
@@ -187,8 +202,12 @@ module.exports = (data) => {
       <td class="r">${formatINR(sumIgst)}</td>
     </tr>`;
 
+  // Terms: strip any existing numbering ("1.", "2)") so the list is not double numbered
   const termsLines = hasTerms
-    ? termsText.split("\n").filter(Boolean)
+    ? termsText
+        .split("\n")
+        .map((l) => l.trim().replace(/^\d+\s*[.)-]\s*/, ""))
+        .filter(Boolean)
     : [
         "All Disputes are Subject to Faridabad Jurisdiction Only.",
         "Complaint if any with reference to this invoice should be lodged within 7 days from the date of invoice.",
@@ -202,6 +221,10 @@ module.exports = (data) => {
     )
     .join("");
 
+  const vLinesHTML = COL_EDGES.map(
+    (x) => `<div class="vline" style="left:calc(${x}% - 1px);"></div>`,
+  ).join("");
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -213,25 +236,27 @@ module.exports = (data) => {
     html, body, * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     body { background: #fff; color: #000; font-size: 9px; }
 
+    /* ===== PAGE: frame fills the full A4 height ===== */
     .page {
       width: 210mm;
-      height: 297mm;
-      padding: 5mm 7mm 0 7mm;
-      position: relative;
-      overflow: hidden;
+      min-height: 296mm;
+      padding: 6mm 7mm 5mm 7mm;
+      display: flex;
+      flex-direction: column;
     }
-
-    .layout { width: 100%; border-collapse: collapse; }
-    .layout > tbody > tr > td, .layout > tfoot > tr > td { padding: 0; vertical-align: top; }
-    .footer-space { height: 9mm; }
-    tr { page-break-inside: avoid; }
+    .frame {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid #000;
+    }
 
     /* ===== HEADER ===== */
     .header-top {
       text-align: center;
       font-size: 12px;
       font-weight: 700;
-      padding-bottom: 2px;
+      padding: 3px 0 2px;
     }
     .header-top .sub-line {
       font-size: 7px;
@@ -239,16 +264,14 @@ module.exports = (data) => {
       font-style: italic;
       margin-top: 1px;
     }
-
     .header-grid {
       display: grid;
       grid-template-columns: 22% 56% 22%;
       align-items: center;
-      padding: 3px 0 4px 0;
-      border-top: 1px solid #000;
+      padding: 3px 6px 4px 6px;
       border-bottom: 1px solid #000;
     }
-    .header-left { text-align: left; font-size: 8px; line-height: 1.3; }
+    .header-left { text-align: left; }
     .header-center { text-align: center; }
     .header-center .cname { font-size: 16px; font-weight: 800; letter-spacing: 0.5px; }
     .header-center .caddr { font-size: 8.5px; font-weight: 600; line-height: 1.35; }
@@ -261,8 +284,6 @@ module.exports = (data) => {
     .info-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      border-left: 1px solid #000;
-      border-right: 1px solid #000;
       border-bottom: 1px solid #000;
     }
     .info-left { border-right: 1px solid #000; padding: 4px 6px; }
@@ -277,54 +298,75 @@ module.exports = (data) => {
     .party-row span { width: 62px; color: #333; }
     .party-row b { font-weight: 600; }
 
-    .meta-table { width: 100%; font-size: 8px; border-collapse: collapse; }
-    .meta-table td { padding: 1.5px 2px; vertical-align: top; line-height: 1.4; }
-    .meta-table .meta-label { font-weight: 600; color: #333; white-space: nowrap; }
+    .meta-table { width: 100%; table-layout: fixed; font-size: 8px; border-collapse: collapse; }
+    .meta-table td { padding: 1.5px 2px; vertical-align: top; line-height: 1.4; word-wrap: break-word; }
+    .meta-table .meta-label { font-weight: 600; color: #333; }
     .meta-table .meta-value { font-weight: 700; }
     .meta-table .meta-sep { color: #333; }
+    .meta-table .inv-no { font-size: 12px; font-weight: 800; white-space: nowrap; }
 
-    /* ===== ITEMS TABLE ===== */
-    table.items {
+    /* ===== ITEMS (head / body / total share the same colgroup) ===== */
+    table.grid {
       width: 100%;
-      border-collapse: collapse;
+      table-layout: fixed;
+      border-collapse: separate;
+      border-spacing: 0;
       font-size: 8px;
     }
-    table.items thead th {
+    table.grid th, table.grid td { overflow-wrap: anywhere; }
+
+    table.head th {
       background: #f0f0f0;
-      border: 1px solid #000;
-      border-top: none;
+      border-right: 1px solid #000;
+      border-bottom: 1px solid #000;
       padding: 3px 2px;
       font-size: 7.5px;
       font-weight: 700;
       text-align: center;
       line-height: 1.2;
     }
-    table.items tbody td {
-      border-left: 1px solid #000;
-      border-right: 1px solid #000;
+    table.head th:last-child { border-right: none; }
+
+    /* This box grows to fill all free space, so there is never a blank bottom */
+    .items-box {
+      position: relative;
+      flex: 1 1 auto;
+    }
+    .items-box .vlines { position: absolute; top: 0; bottom: 0; left: 0; right: 0; pointer-events: none; }
+    .items-box .vline { position: absolute; top: 0; bottom: 0; width: 1px; background: #000; }
+    table.body { position: relative; z-index: 1; }
+    table.body td {
       padding: 2px 3px;
       font-size: 8px;
       vertical-align: top;
       line-height: 1.3;
     }
-    table.items tbody tr { border-bottom: 1px solid #000; }
-    table.items td.c { text-align: center; }
-    table.items td.r { text-align: right; }
+    table.body tr { page-break-inside: avoid; }
+
+    td.c { text-align: center; }
+    td.r { text-align: right; }
     .iname { font-weight: 700; font-size: 8px; }
     .sub { font-size: 7px; color: #444; }
-    tr.filler td { height: 12px; border-bottom: none; }
-    tr.total-row td { font-weight: 700; font-size: 8px; border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 3px 3px; }
+
+    table.total td {
+      border-top: 1px solid #000;
+      border-right: 1px solid #000;
+      padding: 3px 3px;
+      font-weight: 700;
+      font-size: 8px;
+      background: #fafafa;
+    }
+    table.total td:last-child { border-right: none; }
 
     /* ===== BOTTOM SECTION ===== */
     .bottom-grid {
       display: grid;
       grid-template-columns: 55% 45%;
-      border-left: 1px solid #000;
-      border-right: 1px solid #000;
-      border-bottom: 1px solid #000;
+      border-top: 1px solid #000;
+      page-break-inside: avoid;
     }
-    .bottom-left { border-right: 1px solid #000; padding: 4px 6px; }
-    .bottom-right { padding: 4px 6px; }
+    .bottom-left { border-right: 1px solid #000; padding: 4px 6px; display: flex; flex-direction: column; }
+    .bottom-right { padding: 4px 6px; display: flex; flex-direction: column; }
 
     .bk-title { font-size: 8px; font-weight: 700; margin-bottom: 2px; }
     .bk-row { display: flex; font-size: 7.5px; line-height: 1.45; }
@@ -344,7 +386,7 @@ module.exports = (data) => {
     .terms-block li { margin-bottom: 1px; }
 
     .receiver-sign {
-      margin-top: 6px;
+      margin-top: auto;
       border-top: 1px solid #000;
       padding-top: 3px;
       font-size: 7.5px;
@@ -363,25 +405,31 @@ module.exports = (data) => {
       border-bottom: 1px solid #000;
       padding: 3px;
     }
-    .for-company { margin-top: 6px; font-size: 8.5px; font-weight: 700; text-align: right; }
+    .sign-block { margin-top: auto; }
+    .for-company { font-size: 8.5px; font-weight: 700; text-align: right; }
     .sign-area {
       margin-top: 2px;
       height: 42px;
       display: flex;
       flex-direction: column;
-      align-items: center;
+      align-items: flex-end;
       justify-content: flex-end;
     }
     .sign-area img { max-height: 34px; max-width: 120px; }
-    .sign-line { border-top: 1px solid #000; width: 140px; text-align: center; font-size: 7.5px; margin-top: 2px; padding-top: 1px; font-weight: 600; }
+    .sign-line {
+      border-top: 1px solid #000;
+      width: 150px;
+      margin-left: auto;
+      text-align: center;
+      font-size: 7.5px;
+      margin-top: 2px;
+      padding-top: 1px;
+      font-weight: 600;
+    }
     .sign-meta { font-size: 7px; line-height: 1.5; margin-top: 3px; }
 
-    /* ===== FOOTER ===== */
-    .footer-notes {
-      margin-top: 3px;
-      font-size: 7px;
-      line-height: 1.4;
-    }
+    /* ===== FOOTER (below the frame) ===== */
+    .footer-notes { margin-top: 3px; font-size: 7px; line-height: 1.4; }
     .footer-notes .rev-charges { font-weight: 700; }
     .footer-software { font-size: 6.5px; color: #555; margin-top: 2px; }
   </style>
@@ -389,12 +437,9 @@ module.exports = (data) => {
 <body>
 
 <div class="page">
-  <table class="layout">
-    <tbody>
-      <tr>
-        <td>
+  <div class="frame">
 
-    <!-- ===== TOP HEADER (no line under sub-line) ===== -->
+    <!-- ===== TOP HEADER ===== -->
     <div class="header-top">
       TAX INVOICE
       <div class="sub-line">(Under Section 31 Of CGST Act 2017 and Rule 7- Tax Invoice)</div>
@@ -431,24 +476,28 @@ module.exports = (data) => {
       </div>
       <div class="info-right">
         <table class="meta-table">
+          <colgroup>
+            <col style="width:21%"/><col style="width:3%"/><col style="width:26%"/>
+            <col style="width:21%"/><col style="width:3%"/><col style="width:26%"/>
+          </colgroup>
           <tr>
             <td class="meta-label">Invoice No</td>
             <td class="meta-sep">:</td>
-            <td class="meta-value" style="font-size:12px;">${esc(invoiceNumber || "")}</td>
+            <td class="meta-value inv-no" colspan="4">${esc(invoiceNumber || "")}</td>
+          </tr>
+          <tr>
             <td class="meta-label">Date</td>
             <td class="meta-sep">:</td>
             <td class="meta-value">${esc(billingDateStr || "")}</td>
-          </tr>
-          <tr>
-            <td class="meta-label">Prepare Date &amp; Time</td>
+            <td class="meta-label">Prepare Date</td>
             <td class="meta-sep">:</td>
-            <td class="meta-value" colspan="4">${esc(billingDateStr || "")}</td>
+            <td class="meta-value">${esc(billingDateStr || "")}</td>
           </tr>
           ${
             has(renewalDateStr)
               ? `
           <tr>
-            <td class="meta-label">Renewal Date &amp; Time</td>
+            <td class="meta-label">Renewal Date</td>
             <td class="meta-sep">:</td>
             <td class="meta-value" colspan="4">${esc(renewalDateStr)}</td>
           </tr>`
@@ -489,10 +538,10 @@ module.exports = (data) => {
           <tr>
             <td class="meta-label">Place of Supply</td>
             <td class="meta-sep">:</td>
-            <td class="meta-value">${esc(co.state || "")}</td>
+            <td class="meta-value">${esc(placeOfSupply)}</td>
             <td class="meta-label">Sale Type</td>
             <td class="meta-sep">:</td>
-            <td class="meta-value">GST SALE</td>
+            <td class="meta-value">${esc(saleType)}</td>
           </tr>
           <tr>
             <td class="meta-label">E.Way Bill No.</td>
@@ -503,30 +552,45 @@ module.exports = (data) => {
       </div>
     </div>
 
-    <!-- ===== ITEMS TABLE ===== -->
-    <table class="items">
+    <!-- ===== ITEMS: HEADER ===== -->
+    <table class="grid head">
+      ${COLGROUP}
       <thead>
         <tr>
-          <th style="width:4%;">Sr. No.</th>
-          <th style="width:22%;text-align:left;">Description of Goods</th>
-          <th style="width:7%;">Batch No.</th>
-          <th style="width:7%;">HSN Code</th>
-          <th style="width:6%;">Quantity</th>
-          <th style="width:5%;">Unit</th>
-          <th style="width:7%;">Rate</th>
-          <th style="width:4%;">Disc %</th>
-          <th style="width:8%;">Taxable Value</th>
-          <th style="width:5%;">CGST %</th>
-          <th style="width:6%;">CGST Amt</th>
-          <th style="width:5%;">SGST %</th>
-          <th style="width:6%;">SGST Amt</th>
-          <th style="width:5%;">IGST %</th>
-          <th style="width:6%;">IGST Amt</th>
+          <th>Sr. No.</th>
+          <th style="text-align:left;">Description of Goods</th>
+          <th>Batch No.</th>
+          <th>HSN Code</th>
+          <th>Quantity</th>
+          <th>Unit</th>
+          <th>Rate</th>
+          <th>Disc %</th>
+          <th>Taxable Value</th>
+          <th>CGST %</th>
+          <th>CGST Amt</th>
+          <th>SGST %</th>
+          <th>SGST Amt</th>
+          <th>IGST %</th>
+          <th>IGST Amt</th>
         </tr>
       </thead>
+    </table>
+
+    <!-- ===== ITEMS: BODY (grows to fill the page) ===== -->
+    <div class="items-box">
+      <div class="vlines">${vLinesHTML}</div>
+      <table class="grid body">
+        ${COLGROUP}
+        <tbody>
+          ${itemRowsHTML}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ===== ITEMS: TOTAL ===== -->
+    <table class="grid total">
+      ${COLGROUP}
       <tbody>
-        ${itemRowsHTML}
-        ${fillerRowsHTML}
         ${totalRowHTML}
       </tbody>
     </table>
@@ -557,7 +621,7 @@ module.exports = (data) => {
         <div class="terms-block">
           <div class="t-title">Terms &amp; Conditions :</div>
           <ol>
-            ${termsLines.map((line) => `<li>${esc(line.trim())}</li>`).join("")}
+            ${termsLines.map((line) => `<li>${esc(line)}</li>`).join("")}
           </ol>
         </div>
 
@@ -601,35 +665,31 @@ module.exports = (data) => {
           </tr>
         </table>
 
-        <div class="for-company">For ${esc(co.name || "")}</div>
-        <div class="sign-area">
-          ${signatureUrl ? `<img src="${signatureUrl}" alt="Signature"/>` : ""}
-        </div>
-        <div class="sign-line">Authorised Signatory</div>
-        <div class="sign-meta">
-          Name : ____________________<br/>
-          Designation : ______________
+        <div class="sign-block">
+          <div class="for-company">For ${esc(co.name || "")}</div>
+          <div class="sign-area">
+            ${signatureUrl ? `<img src="${signatureUrl}" alt="Signature"/>` : ""}
+          </div>
+          <div class="sign-line">Authorised Signatory</div>
+          <div class="sign-meta">
+            Name : ____________________<br/>
+            Designation : ______________
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- ===== FOOTER ===== -->
-    <div class="footer-notes">
-      <div class="rev-charges">WHETHER REVERSE CHARGES IS APPLICABLE (YES / NO)</div>
-      <div class="footer-software">
-        Software By : CtrlBooks
-        ${CTRLBOOKS_LOGO ? `&nbsp;·&nbsp;<img src="${CTRLBOOKS_LOGO}" style="height:10px;vertical-align:middle;"/>` : ""}
-        &nbsp;·&nbsp;www.ctrlbooks.com
-      </div>
-    </div>
+  </div><!-- /frame -->
 
-        </td>
-      </tr>
-    </tbody>
-    <tfoot>
-      <tr><td><div class="footer-space"></div></td></tr>
-    </tfoot>
-  </table>
+  <!-- ===== FOOTER ===== -->
+  <div class="footer-notes">
+    <div class="rev-charges">WHETHER REVERSE CHARGES IS APPLICABLE (YES / NO)</div>
+    <div class="footer-software">
+      Software By : CtrlBooks
+      ${CTRLBOOKS_LOGO ? `&nbsp;·&nbsp;<img src="${CTRLBOOKS_LOGO}" style="height:10px;vertical-align:middle;"/>` : ""}
+      &nbsp;·&nbsp;www.ctrlbooks.com
+    </div>
+  </div>
 </div>
 
 </body>
