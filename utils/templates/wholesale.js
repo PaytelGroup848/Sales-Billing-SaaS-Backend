@@ -8,6 +8,34 @@ const {
   CTRLBOOKS_LOGO,
 } = require("./sharedHelpers");
 
+const path = require("path");
+const fs = require("fs");
+
+const MIME_BY_EXT = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".svg": "image/svg+xml",
+  ".webp": "image/webp",
+};
+
+const fileToDataUri = (p) => {
+  if (!p) return null;
+  if (/^https?:\/\//i.test(p) || p.startsWith("data:")) return p;
+  try {
+    const disk = path.join(__dirname, "..", "..", "public", p);
+    if (fs.existsSync(disk)) {
+      const buf = fs.readFileSync(disk);
+      const mime = MIME_BY_EXT[path.extname(disk).toLowerCase()] || "image/png";
+      return `data:${mime};base64,${buf.toString("base64")}`;
+    }
+  } catch (e) {}
+  return null;
+};
+
+// FSSAI logo (public/fssai.png)
+const FSSAI_LOGO = fileToDataUri("fssai.png");
+
 module.exports = (data) => {
   const {
     bill,
@@ -20,9 +48,7 @@ module.exports = (data) => {
     totalUnit,
     fillerCount,
     gstType,
-    stateSuffix,
     baseAmount,
-    gstAmount,
     roundedTotal,
     roundOff,
     taxGroups,
@@ -38,17 +64,15 @@ module.exports = (data) => {
     renewalDateStr,
     termsText,
     hasTerms,
-    footerParts,
-    companyStateLine,
   } = data;
 
-  // Copy type ke hisaab se top-right text
+  // Copy type
   const copyType = data.copyType || "Original";
   let copyLabel = "ORIGINAL FOR RECIPIENT";
   if (copyType === "Duplicate") copyLabel = "DUPLICATE FOR SUPPLIER";
   else if (copyType === "Challan") copyLabel = "CHALLAN";
 
-  // Tax amounts compute karo
+  // Tax sums
   const sumIgst = taxGroups.reduce(
     (s, g) => s + (gstType === "igst" ? g.tax : 0),
     0,
@@ -58,7 +82,7 @@ module.exports = (data) => {
     0,
   );
 
-  // Party column helper
+  // Party block
   const partyBlock = (title, party) => {
     if (!party) return "";
     return `
@@ -72,7 +96,7 @@ module.exports = (data) => {
       </div>`;
   };
 
-  // Items table rows
+  // Item rows — Batch No. in its own column, NOT in description
   const itemRowsHTML = lineItems
     .map((line, index) => {
       const rate = rateOf(line);
@@ -81,15 +105,17 @@ module.exports = (data) => {
       const unit = has(line.units) ? esc(line.units) : "NOS";
       const hsn = has(line.hsnCode) ? esc(line.hsnCode) : "—";
 
-      // Batch No from customFields
+      // Batch field (customFields se)
       const batchField = (line.customFields || []).find(
         (f) =>
           (f.key || "").toLowerCase() === "batch" ||
-          (f.key || "").toLowerCase() === "batchno",
+          (f.key || "").toLowerCase() === "batchno" ||
+          (f.label || "").toLowerCase() === "batch" ||
+          (f.label || "").toLowerCase() === "batch no" ||
+          (f.label || "").toLowerCase() === "batch no.",
       );
       const batchNo = batchField?.value || "—";
 
-      // Tax splits
       const isIgst = gstType === "igst";
       const isCgstSgst = gstType === "cgst_sgst";
       const isVat = gstType === "vat";
@@ -103,8 +129,14 @@ module.exports = (data) => {
       const igstRate = isIgst || isVat ? rate : 0;
       const igstAmt = isIgst || isVat ? taxAmt : 0;
 
+      // Remaining custom fields (batch ko chhod kar) description ke andar
       const customSub = (line.customFields || [])
-        .filter((f) => has(f.value) && f.key !== "batch" && f.key !== "batchno")
+        .filter(
+          (f) =>
+            has(f.value) &&
+            !(f.key || "").toLowerCase().includes("batch") &&
+            !(f.label || "").toLowerCase().includes("batch"),
+        )
         .map((f) => `<div class="sub">${esc(f.label)}: ${esc(f.value)}</div>`)
         .join("");
 
@@ -115,7 +147,7 @@ module.exports = (data) => {
           <div class="iname">${esc(line.itemName || "")}</div>
           ${customSub}
         </td>
-        <td class="c">${batchNo}</td>
+        <td class="c">${esc(batchNo)}</td>
         <td class="c">${hsn}</td>
         <td class="r">${qty}</td>
         <td class="c">${unit}</td>
@@ -136,7 +168,6 @@ module.exports = (data) => {
     .fill(`<tr class="filler"><td colspan="15">&nbsp;</td></tr>`)
     .join("");
 
-  // Total row
   const totalRowHTML = `
     <tr class="total-row">
       <td class="c"></td>
@@ -156,7 +187,6 @@ module.exports = (data) => {
       <td class="r">${formatINR(sumIgst)}</td>
     </tr>`;
 
-  // Terms split into lines
   const termsLines = hasTerms
     ? termsText.split("\n").filter(Boolean)
     : [
@@ -165,7 +195,6 @@ module.exports = (data) => {
         "In case the payment is not made within due date interest 18% p.a. will be charged.",
       ];
 
-  // Bank details rows
   const bankDetailRows = bankRows
     .map(
       ([label, value]) =>
@@ -187,14 +216,14 @@ module.exports = (data) => {
     .page {
       width: 210mm;
       height: 297mm;
-      padding: 6mm 8mm 0 8mm;
+      padding: 5mm 7mm 0 7mm;
       position: relative;
       overflow: hidden;
     }
 
     .layout { width: 100%; border-collapse: collapse; }
     .layout > tbody > tr > td, .layout > tfoot > tr > td { padding: 0; vertical-align: top; }
-    .footer-space { height: 10mm; }
+    .footer-space { height: 9mm; }
     tr { page-break-inside: avoid; }
 
     /* ===== HEADER ===== */
@@ -202,7 +231,6 @@ module.exports = (data) => {
       text-align: center;
       font-size: 12px;
       font-weight: 700;
-      border-bottom: 1px solid #000;
       padding-bottom: 2px;
     }
     .header-top .sub-line {
@@ -214,9 +242,10 @@ module.exports = (data) => {
 
     .header-grid {
       display: grid;
-      grid-template-columns: 30% 40% 30%;
+      grid-template-columns: 22% 56% 22%;
       align-items: center;
-      padding: 4px 0;
+      padding: 3px 0 4px 0;
+      border-top: 1px solid #000;
       border-bottom: 1px solid #000;
     }
     .header-left { text-align: left; font-size: 8px; line-height: 1.3; }
@@ -225,15 +254,16 @@ module.exports = (data) => {
     .header-center .caddr { font-size: 8.5px; font-weight: 600; line-height: 1.35; }
     .header-right { text-align: right; font-size: 8px; line-height: 1.3; }
     .header-right .copy-label { font-size: 10px; font-weight: 700; }
-    .header-right .fssai-logo { max-height: 30px; max-width: 70px; margin-top: 4px; }
-    .logo-img { max-height: 40px; max-width: 100px; object-fit: contain; }
+    .header-right .fssai-logo { max-height: 34px; max-width: 78px; margin-top: 3px; display: inline-block; }
+    .logo-img { max-height: 38px; max-width: 95px; object-fit: contain; }
 
     /* ===== INFO GRID ===== */
     .info-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      border: 1px solid #000;
-      border-top: none;
+      border-left: 1px solid #000;
+      border-right: 1px solid #000;
+      border-bottom: 1px solid #000;
     }
     .info-left { border-right: 1px solid #000; padding: 4px 6px; }
     .info-right { padding: 4px 6px; }
@@ -244,12 +274,12 @@ module.exports = (data) => {
     .party-name { font-size: 9px; font-weight: 700; line-height: 1.3; }
     .party-line { font-size: 8px; line-height: 1.3; margin-bottom: 2px; }
     .party-row { display: flex; font-size: 8px; line-height: 1.35; }
-    .party-row span { width: 60px; color: #333; }
+    .party-row span { width: 62px; color: #333; }
     .party-row b { font-weight: 600; }
 
     .meta-table { width: 100%; font-size: 8px; border-collapse: collapse; }
     .meta-table td { padding: 1.5px 2px; vertical-align: top; line-height: 1.4; }
-    .meta-table .meta-label { font-weight: 600; color: #333; }
+    .meta-table .meta-label { font-weight: 600; color: #333; white-space: nowrap; }
     .meta-table .meta-value { font-weight: 700; }
     .meta-table .meta-sep { color: #333; }
 
@@ -257,12 +287,12 @@ module.exports = (data) => {
     table.items {
       width: 100%;
       border-collapse: collapse;
-      margin-top: 0;
       font-size: 8px;
     }
     table.items thead th {
       background: #f0f0f0;
       border: 1px solid #000;
+      border-top: none;
       padding: 3px 2px;
       font-size: 7.5px;
       font-weight: 700;
@@ -277,9 +307,7 @@ module.exports = (data) => {
       vertical-align: top;
       line-height: 1.3;
     }
-    table.items tbody tr {
-      border-bottom: 1px solid #000;
-    }
+    table.items tbody tr { border-bottom: 1px solid #000; }
     table.items td.c { text-align: center; }
     table.items td.r { text-align: right; }
     .iname { font-weight: 700; font-size: 8px; }
@@ -291,8 +319,9 @@ module.exports = (data) => {
     .bottom-grid {
       display: grid;
       grid-template-columns: 55% 45%;
-      border: 1px solid #000;
-      border-top: none;
+      border-left: 1px solid #000;
+      border-right: 1px solid #000;
+      border-bottom: 1px solid #000;
     }
     .bottom-left { border-right: 1px solid #000; padding: 4px 6px; }
     .bottom-right { padding: 4px 6px; }
@@ -323,7 +352,6 @@ module.exports = (data) => {
       text-align: center;
     }
 
-    /* Right column summary */
     .summary-table { width: 100%; border-collapse: collapse; font-size: 8px; }
     .summary-table td { padding: 2px 3px; vertical-align: top; line-height: 1.4; }
     .summary-table .s-label { text-align: left; }
@@ -366,7 +394,7 @@ module.exports = (data) => {
       <tr>
         <td>
 
-    <!-- ===== TOP HEADER ===== -->
+    <!-- ===== TOP HEADER (no line under sub-line) ===== -->
     <div class="header-top">
       TAX INVOICE
       <div class="sub-line">(Under Section 31 Of CGST Act 2017 and Rule 7- Tax Invoice)</div>
@@ -391,7 +419,7 @@ module.exports = (data) => {
       </div>
       <div class="header-right">
         <div class="copy-label">${copyLabel}</div>
-        ${co.fssaiLogo ? `<img src="${co.fssaiLogo}" class="fssai-logo" alt="FSSAI"/>` : ""}
+        ${FSSAI_LOGO ? `<img src="${FSSAI_LOGO}" class="fssai-logo" alt="FSSAI"/>` : ""}
       </div>
     </div>
 
