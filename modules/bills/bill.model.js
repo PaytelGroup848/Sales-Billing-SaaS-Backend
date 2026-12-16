@@ -96,11 +96,9 @@ const billSchema = new mongoose.Schema(
       required: false,
     },
 
-    // Invoice template used to render the PDF/HTML for this bill.
-    // Old bills without this field default to "tally" (backward compatible).
     template: {
       type: String,
-      enum: ["tally", "modern", "classic", "minimal"],
+      enum: ["tally", "modern", "classic", "minimal", "wholesale"],
       default: "tally",
     },
 
@@ -204,7 +202,7 @@ const billSchema = new mongoose.Schema(
     lostReason: { type: String, default: "" },
     lostMarkedAt: { type: Date },
     lostMarkedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
-    // Snapshot of the company + bank selected when the bill was created.
+
     companySnapshot: { type: snapshotCompanySchema, default: null },
     bankSnapshot: { type: snapshotBankSchema, default: null },
 

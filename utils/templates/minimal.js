@@ -8,10 +8,7 @@ const {
   CTRLBOOKS_LOGO,
 } = require("./sharedHelpers");
 
-/*
-  MINIMAL — ultra-clean, lots of whitespace, hairline rules, typography-focused.
-  No heavy borders or fills; hierarchy comes from spacing and type weight.
-*/
+
 module.exports = (data) => {
   const {
     bill,

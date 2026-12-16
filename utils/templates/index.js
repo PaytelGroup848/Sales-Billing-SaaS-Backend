@@ -2,17 +2,9 @@ const tally = require("./tally");
 const modern = require("./modern");
 const classic = require("./classic");
 const minimal = require("./minimal");
+const wholesale = require("./wholesale");
 
-/*
-  Template registry + router.
-
-  Every template module exports: (data) => `<!DOCTYPE html>...`
-  `data` is the normalized object produced by buildTemplateData() in
-  utils/pdfGenerator.js (bill, client, company, bank, computed tax groups,
-  totals, party details, bank rows, terms, etc.).
-*/
-
-const TEMPLATES = { tally, modern, classic, minimal };
+const TEMPLATES = { tally, modern, classic, minimal, wholesale };
 const DEFAULT_TEMPLATE = "tally";
 
 const getTemplateHTML = (templateName, data) => {
