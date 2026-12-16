@@ -2,7 +2,6 @@ const User = require("./user.model");
 const { ROLES } = require("../../constants/roles");
 
 const createUser = async (userData, currentUser) => {
-  // Master admin can create Superadmins, but nobody else can
   if (
     userData.role === ROLES.SUPERADMIN &&
     currentUser.role !== ROLES.MASTER_ADMIN
@@ -13,23 +12,37 @@ const createUser = async (userData, currentUser) => {
   const existingUser = await User.findOne({ email: userData.email });
   if (existingUser) throw new Error("User with this email already exists");
 
-  // Superadmins cannot be created randomly via API if not master admin
   if (
     userData.role === ROLES.SUPERADMIN &&
     currentUser.role === ROLES.MASTER_ADMIN
   ) {
-    userData.tenantId = null; // Ye khud ek tenant hoga
+    userData.tenantId = null;
   }
 
-  // Agar superadmin apni team bana raha hai, toh tenantId usika hoga
   if (currentUser.role === ROLES.SUPERADMIN) {
-    userData.tenantId = currentUser.tenantId || currentUser.id;
+    const owner = await User.findById(currentUser.tenantId || currentUser._id);
+
+    if (!owner) {
+      throw new Error("Owner account not found");
+    }
+
+    // Team members must belong to the owner's tenant, otherwise they get saved
+    // with tenantId = null and never show up in the tenant's user list.
+    userData.tenantId = currentUser.tenantId || currentUser._id;
+
+    const currentUserCount = await User.countDocuments({
+      tenantId: currentUser.tenantId || currentUser._id,
+      isActive: true,
+    });
+
+    if (currentUserCount >= (owner.maxUsers || 0) + (owner.extraUsers || 0)) {
+      throw new Error("Plan limit reached. Please upgrade.");
+    }
   }
 
   const user = new User(userData);
   await user.save();
 
-  // Agar naya Super Admin bana hai, toh uska tenantId uske khud ke ID par set kardo
   if (user.role === ROLES.SUPERADMIN && !user.tenantId) {
     user.tenantId = user._id;
     await user.save();
@@ -56,6 +69,15 @@ const getUsers = async (query, currentUser) => {
   if (role) filter.role = role;
 
   const total = await User.countDocuments(filter);
+
+  // Accurate active member count for the whole tenant (ignores search/role filters).
+  // Used by the frontend to enforce the plan's user limit.
+  const memberCount = await User.countDocuments(
+    currentUser.role !== ROLES.MASTER_ADMIN
+      ? { tenantId: currentUser.tenantId || currentUser.id, isActive: true }
+      : { isActive: true },
+  );
+
   const users = await User.find(filter)
     .sort({ createdAt: -1 })
     .limit(limit * 1)
@@ -64,13 +86,13 @@ const getUsers = async (query, currentUser) => {
   return {
     users,
     total,
+    memberCount,
     page: parseInt(page),
     totalPages: Math.ceil(total / limit),
   };
 };
 
 const updateUser = async (id, updateData, currentUser) => {
-
   const query = { _id: id };
   if (currentUser.role !== ROLES.MASTER_ADMIN) {
     query.tenantId = currentUser.tenantId || currentUser.id;
@@ -88,7 +110,6 @@ const updateUser = async (id, updateData, currentUser) => {
 };
 
 const changeUserPassword = async (id, newPassword, currentUser) => {
-
   const query = { _id: id };
   if (currentUser.role !== ROLES.MASTER_ADMIN) {
     query.tenantId = currentUser.tenantId || currentUser.id;
@@ -114,7 +135,6 @@ const deleteUser = async (id, currentUser) => {
     throw new Error("Cannot delete yourself");
   }
 
-
   const query = { _id: id };
   if (currentUser.role !== ROLES.MASTER_ADMIN) {
     query.tenantId = currentUser.tenantId || currentUser.id;
@@ -130,7 +150,6 @@ const deleteUser = async (id, currentUser) => {
 };
 
 const toggleUserStatus = async (id, currentUser) => {
-
   const query = { _id: id };
   if (currentUser.role !== ROLES.MASTER_ADMIN) {
     query.tenantId = currentUser.tenantId || currentUser.id;

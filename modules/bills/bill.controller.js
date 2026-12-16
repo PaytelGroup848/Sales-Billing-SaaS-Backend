@@ -368,10 +368,11 @@ const exportBillsExcel = async (req, res) => {
 
 const generateShareLink = async (req, res) => {
   try {
-    const { copyType } = req.body;
+    const { copyType, template } = req.body;
     const url = await billService.generateShareLink(
       req.params.id,
       copyType || "Original",
+      template,
     );
     return successResponse(res, { url }, "Share link generated");
   } catch (error) {

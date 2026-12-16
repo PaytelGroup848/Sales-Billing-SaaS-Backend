@@ -6,11 +6,14 @@ const downloadPdf = async (req, res) => {
     const docType = req.query.type;
     // 👇 copyType read karo download ke waqt bhi
     const copyType = req.query.copyType || "Original";
+    // Optional template override (?template=modern). Falls back to the bill's saved template.
+    const templateOverride = req.query.template;
 
     const { pdfBuffer, bill } = await pdfService.downloadPdf(
       req.params.billId,
       docType,
       copyType, // 👈 Service ko pass karo
+      templateOverride,
     );
 
     const buffer = Buffer.isBuffer(pdfBuffer)
@@ -88,11 +91,13 @@ const getInvoiceHtml = async (req, res) => {
     const docType = req.query.type;
 
     const copyType = req.query.copyType || "Original";
+    const templateOverride = req.query.template;
 
     const { html } = await pdfService.getInvoiceHtml(
       req.params.billId,
       docType,
       copyType,
+      templateOverride,
     );
 
     res.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -108,11 +113,13 @@ const getPublicInvoiceHtml = async (req, res) => {
     const { shareId } = req.params;
     const docType = req.query.type || "tax";
     const copyType = req.query.copyType || "Original";
+    const templateOverride = req.query.template;
 
     const { html } = await pdfService.getPublicInvoiceHtml(
       shareId,
       docType,
       copyType,
+      templateOverride,
     );
 
     res.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -128,11 +135,13 @@ const downloadPublicPdf = async (req, res) => {
     const { shareId } = req.params;
     const docType = req.query.type || "tax";
     const copyType = req.query.copyType || "Original";
+    const templateOverride = req.query.template;
 
     const { pdfBuffer, bill } = await pdfService.getPublicPdfBuffer(
       shareId,
       docType,
       copyType,
+      templateOverride,
     );
 
     const fileName =

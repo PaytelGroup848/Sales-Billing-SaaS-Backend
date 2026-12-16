@@ -22,6 +22,38 @@ const login = async (req, res) => {
   }
 };
 
+const signup = async (req, res) => {
+  try {
+    const result = await authService.signup(req.body);
+    return successResponse(res, result, "Signup successful", 201);
+  } catch (error) {
+    const status = /already exists/i.test(error.message) ? 409 : 400;
+    return errorResponse(res, error.message, status);
+  }
+};
+
+const forgotPassword = async (req, res) => {
+  try {
+    const result = await authService.forgotPassword(req.body.email);
+    return successResponse(res, result, result.message);
+  } catch (error) {
+    const status = /not found/i.test(error.message) ? 404 : 400;
+    return errorResponse(res, error.message, status);
+  }
+};
+
+const resetPassword = async (req, res) => {
+  try {
+    const result = await authService.resetPassword(
+      req.params.token,
+      req.body.password,
+    );
+    return successResponse(res, result, result.message);
+  } catch (error) {
+    return errorResponse(res, error.message, 400);
+  }
+};
+
 const getMe = async (req, res) => {
   try {
     const user = await authService.getMe(req.user.id);
@@ -31,4 +63,4 @@ const getMe = async (req, res) => {
   }
 };
 
-module.exports = { login, getMe };
+module.exports = { login, signup, forgotPassword, resetPassword, getMe };

@@ -85,6 +85,35 @@ const userSchema = new mongoose.Schema({
     default: null,
   },
 
+  plan: {
+    type: String,
+    enum: ["Bronze", "Silver", "Gold", "Platinum", "None"],
+    default: "None",
+  },
+  planExpiresAt: {
+    type: Date,
+  },
+  maxUsers: {
+    type: Number,
+    default: 1, // Default 1 owner
+  },
+  // Extra user seats purchased on top of the plan (₹1000/user/year each).
+  extraUsers: {
+    type: Number,
+    default: 0,
+  },
+  phone: {
+    type: String,
+    required: false,
+  },
+
+  resetPasswordToken: {
+    type: String,
+  },
+  resetPasswordExpires: {
+    type: Date,
+  },
+
   restrictOutsideHours: {
     type: Boolean,
     default: true,

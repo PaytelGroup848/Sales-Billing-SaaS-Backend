@@ -96,6 +96,14 @@ const billSchema = new mongoose.Schema(
       required: false,
     },
 
+    // Invoice template used to render the PDF/HTML for this bill.
+    // Old bills without this field default to "tally" (backward compatible).
+    template: {
+      type: String,
+      enum: ["tally", "modern", "classic", "minimal"],
+      default: "tally",
+    },
+
     items: { type: [billItemSchema], default: [] },
 
     gstType: {

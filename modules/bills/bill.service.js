@@ -11,6 +11,15 @@ const crypto = require("crypto");
 
 const GST_TYPES = ["igst", "cgst_sgst", "vat", "none"];
 
+// Allowed invoice templates. Must stay in sync with the bill schema enum and
+// the frontend constants. Old bills without a template fall back to "tally".
+const BILL_TEMPLATES = ["tally", "modern", "classic", "minimal"];
+const DEFAULT_BILL_TEMPLATE = "tally";
+
+// Returns a valid template name, otherwise the default ("tally").
+const sanitizeTemplate = (value) =>
+  BILL_TEMPLATES.includes(value) ? value : DEFAULT_BILL_TEMPLATE;
+
 const toNumber = (value) => {
   const num = Number(value);
   return Number.isFinite(num) ? num : 0;
@@ -61,7 +70,9 @@ const buildInvoicePdf = async (bill) => {
     bank = await companyService.getDefaultBank(company?._id);
   }
 
-  return generatePdf(bill, bill.client, company || {}, bank || {});
+  return generatePdf(bill, bill.client, company || {}, bank || {}, {
+    template: bill.template || "tally",
+  });
 };
 
 const INVOICE_PREFIX = "PFTPL";
@@ -290,6 +301,7 @@ const createBill = async (billData, user) => {
     approvedAt: isAutoApproved ? new Date() : undefined,
     companySnapshot,
     bankSnapshot,
+    template: sanitizeTemplate(billData.template),
     consignee: billData.consignee || {},
     dispatchDetails: billData.dispatchDetails || {},
     orderDetails: billData.orderDetails || {},
@@ -317,7 +329,12 @@ const createBill = async (billData, user) => {
     );
   }
 
-  return bill.populate("client createdBy approvedBy correctionBy");
+  const populated = await bill.populate(
+    "client createdBy approvedBy correctionBy",
+  );
+  // Always expose a usable template on the response object.
+  if (!populated.template) populated.template = DEFAULT_BILL_TEMPLATE;
+  return populated;
 };
 
 const computeBillTotals = (bill) => {
@@ -552,6 +569,8 @@ const getBills = async (query, user) => {
   const billsWithTotals = bills.map((b) => {
     const plain = b.toObject();
     plain.totals = computeBillTotals(plain);
+    // Old bills may not have a template persisted.
+    plain.template = plain.template || DEFAULT_BILL_TEMPLATE;
     return plain;
   });
 
@@ -608,6 +627,8 @@ const getBillById = async (id, user) => {
 
   const plain = bill.toObject();
   plain.totals = computeBillTotals(plain);
+  // Old bills may not have a template persisted.
+  plain.template = plain.template || DEFAULT_BILL_TEMPLATE;
   return plain;
 };
 
@@ -673,7 +694,17 @@ const updateBill = async (id, updateData, user) => {
 
   const oldItems = bill.items ? JSON.parse(JSON.stringify(bill.items)) : [];
 
-  const updatedBill = await Bill.findByIdAndUpdate(id, updateData, {
+  // Validate the template if the caller is trying to change it (BUG 3).
+  const data = { ...updateData };
+  if (data.template !== undefined) {
+    if (!BILL_TEMPLATES.includes(data.template)) {
+      throw new Error(
+        `Invalid invoice template "${data.template}". Allowed values: ${BILL_TEMPLATES.join(", ")}.`,
+      );
+    }
+  }
+
+  const updatedBill = await Bill.findByIdAndUpdate(id, data, {
     new: true,
   });
 
@@ -681,7 +712,7 @@ const updateBill = async (id, updateData, user) => {
     throw new Error("Failed to update bill");
   }
 
-  if (Array.isArray(updateData.items)) {
+  if (Array.isArray(data.items)) {
     if (oldItems.length > 0) {
       await restoreMasterItems(
         oldItems,
@@ -700,7 +731,12 @@ const updateBill = async (id, updateData, user) => {
     }
   }
 
-  return updatedBill.populate("client createdBy approvedBy correctionBy");
+  const populated = await updatedBill.populate(
+    "client createdBy approvedBy correctionBy",
+  );
+  // Ensure old bills (missing template) always expose a usable value.
+  if (!populated.template) populated.template = DEFAULT_BILL_TEMPLATE;
+  return populated;
 };
 
 const deleteBill = async (id, user) => {
@@ -903,7 +939,7 @@ const sendBillEmailToClient = async (id, userId) => {
   throw new Error("Only Draft or Approved invoices can be sent.");
 };
 
-const generateShareLink = async (billId, copyType = "Original") => {
+const generateShareLink = async (billId, copyType = "Original", template) => {
   const bill = await Bill.findById(billId);
   if (!bill) throw new Error("Bill not found");
 
@@ -915,10 +951,14 @@ const generateShareLink = async (billId, copyType = "Original") => {
 
   const docType = bill.status === "draft" ? "proforma" : "tax";
 
+  // Template override wins; otherwise use the bill's saved template.
+  // Always include it explicitly in the URL (even "tally") for clarity.
+  const templateName = sanitizeTemplate(template || bill.template);
+
   const backendUrl =
     process.env.BACKEND_URL || "https://billings.ctrlbooks.com";
 
-  const shareUrl = `${backendUrl}/api/pdf/share/${bill.shareId}/download?type=${docType}&copyType=${copyType}`;
+  const shareUrl = `${backendUrl}/api/pdf/share/${bill.shareId}/download?type=${docType}&copyType=${copyType}&template=${templateName}`;
 
   return shareUrl;
 };

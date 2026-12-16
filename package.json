@@ -25,6 +25,7 @@
     "node-cron": "^4.6.0",
     "nodemon": "^3.1.14",
     "puppeteer": "^25.2.1",
+    "razorpay": "^2.9.8",
     "xlsx": "^0.18.5"
   }
 }

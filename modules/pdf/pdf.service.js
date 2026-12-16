@@ -5,7 +5,7 @@ const companyService = require("../company/company.service");
 const { generateHTML } = require("../../utils/pdfGenerator");
 
 
-const buildInvoicePdf = async (bill, docType, copyType) => {
+const buildInvoicePdf = async (bill, docType, copyType, templateOverride) => {
   let company = bill.companySnapshot?.name ? bill.companySnapshot : null;
   let bank = bill.bankSnapshot?.bankName ? bill.bankSnapshot : null;
 
@@ -19,15 +19,27 @@ const buildInvoicePdf = async (bill, docType, copyType) => {
   return generatePdf(bill, bill.client, company || {}, bank || {}, {
     docType,
     copyType,
+    // Override wins; otherwise fall back to the bill's saved template (old bills -> "tally").
+    template: templateOverride || bill.template || "tally",
   });
 };
 
-const downloadPdf = async (billId, docType, copyType = "Original") => {
+const downloadPdf = async (
+  billId,
+  docType,
+  copyType = "Original",
+  templateOverride,
+) => {
   const bill = await Bill.findById(billId).populate("client");
   if (!bill) throw new Error("Bill not found");
   if (!bill.client) throw new Error("Client not found for this bill");
 
-  const pdfBuffer = await buildInvoicePdf(bill, docType, copyType);
+  const pdfBuffer = await buildInvoicePdf(
+    bill,
+    docType,
+    copyType,
+    templateOverride,
+  );
 
   return { pdfBuffer: Buffer.from(pdfBuffer), bill, docType };
 };
@@ -84,7 +96,12 @@ const sendPdfToEmail = async (billId, email) => {
 };
 
 
-const getInvoiceHtml = async (billId, docType, copyType) => {
+const getInvoiceHtml = async (
+  billId,
+  docType,
+  copyType,
+  templateOverride,
+) => {
   const bill = await Bill.findById(billId).populate("client");
   if (!bill) throw new Error("Bill not found");
   if (!bill.client) throw new Error("Client not found for this bill");
@@ -97,12 +114,18 @@ const getInvoiceHtml = async (billId, docType, copyType) => {
   const html = generateHTML(bill, bill.client, company || {}, bank || {}, {
     docType,
     copyType,
+    template: templateOverride || bill.template || "tally",
   });
 
   return { html, bill };
 };
 
-const getPublicPdfBuffer = async (shareId, docType, copyType) => {
+const getPublicPdfBuffer = async (
+  shareId,
+  docType,
+  copyType,
+  templateOverride,
+) => {
   const bill = await Bill.findOne({ shareId }).populate("client");
   if (!bill) throw new Error("Invalid share link");
 
@@ -123,13 +146,19 @@ const getPublicPdfBuffer = async (shareId, docType, copyType) => {
     {
       docType,
       copyType,
+      template: templateOverride || bill.template || "tally",
     },
   );
 
   return { pdfBuffer, bill };
 };
 
-const getPublicInvoiceHtml = async (shareId, docType, copyType) => {
+const getPublicInvoiceHtml = async (
+  shareId,
+  docType,
+  copyType,
+  templateOverride,
+) => {
   const bill = await Bill.findOne({ shareId }).populate("client");
   if (!bill) throw new Error("Invalid share link");
 
@@ -145,6 +174,7 @@ const getPublicInvoiceHtml = async (shareId, docType, copyType) => {
   const html = generateHTML(bill, bill.client, company || {}, bank || {}, {
     docType,
     copyType,
+    template: templateOverride || bill.template || "tally",
   });
   return { html, bill };
 };
