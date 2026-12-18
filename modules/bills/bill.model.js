@@ -198,6 +198,11 @@ const billSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
     },
+
+    isProforma: { type: Boolean, default: false },
+  
+    isPaid: { type: Boolean, default: false },
+    paidAt: { type: Date },
     isLost: { type: Boolean, default: false },
     lostReason: { type: String, default: "" },
     lostMarkedAt: { type: Date },

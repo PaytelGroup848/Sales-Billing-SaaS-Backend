@@ -215,8 +215,12 @@ const syncMasterItems = async (
 const createBill = async (billData, user) => {
   const userId = user.id;
 
+
+  const wantsProforma = billData.isProforma === true;
+
   const isAutoApproved =
-    user.role === ROLES.SUPERADMIN || user.approvalRequired === false;
+    !wantsProforma &&
+    (user.role === ROLES.SUPERADMIN || user.approvalRequired === false);
 
   const client = await Client.findById(billData.clientId);
   if (!client) {
@@ -296,6 +300,7 @@ const createBill = async (billData, user) => {
     amount,
     remark: billData.remark || "",
     status: isAutoApproved ? "approved" : "draft",
+    isProforma: wantsProforma,
     parentBill: billData.parentBillId || undefined,
     approvedBy: isAutoApproved ? userId : undefined,
     approvedAt: isAutoApproved ? new Date() : undefined,
@@ -429,6 +434,8 @@ const getBills = async (query, user) => {
     salesPerson,
     client,
     excludeStatus,
+    isProforma,
+    isPaid,
   } = query;
   const filter = {};
 
@@ -484,6 +491,25 @@ const getBills = async (query, user) => {
     filter.status = status;
   } else if (excludeStatus) {
     filter.status = { $ne: excludeStatus };
+  }
+
+
+  if (isProforma === "true" || isProforma === true) {
+    const proformaOr = [{ isProforma: true }, { status: "draft" }];
+    if (filter.$or) {
+      filter.$and = [
+        ...(filter.$and || []),
+        { $or: filter.$or },
+        { $or: proformaOr },
+      ];
+      delete filter.$or;
+    } else {
+      filter.$or = proformaOr;
+    }
+  }
+
+  if (isPaid === "true" || isPaid === true) {
+    filter.isPaid = true;
   }
 
   if (service) {
@@ -606,7 +632,102 @@ const getBillStats = async (user) => {
       Bill.countDocuments({ ...roleFilter, status: "correction" }),
     ]);
 
-  return { total, draft, pending_approval, approved, correction };
+  // Revenue stats (approved bills only) so the dashboard can fetch everything
+  // from a single /bills/stats call.
+  const revenueFilter = { ...roleFilter, status: "approved" };
+
+  const now = new Date();
+  const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const thisMonthEnd = new Date(
+    now.getFullYear(),
+    now.getMonth() + 1,
+    0,
+    23,
+    59,
+    59,
+  );
+  const prevMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const prevMonthEnd = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    0,
+    23,
+    59,
+    59,
+  );
+
+  const [overallRes, thisMonthRes, prevMonthRes, thisMonthCount, prevMonthCount] =
+    await Promise.all([
+      Bill.aggregate([
+        { $match: revenueFilter },
+        { $group: { _id: null, total: { $sum: "$amount" } } },
+      ]),
+      Bill.aggregate([
+        {
+          $match: {
+            ...revenueFilter,
+            billingDate: { $gte: thisMonthStart, $lte: thisMonthEnd },
+          },
+        },
+        { $group: { _id: null, total: { $sum: "$amount" } } },
+      ]),
+      Bill.aggregate([
+        {
+          $match: {
+            ...revenueFilter,
+            billingDate: { $gte: prevMonthStart, $lte: prevMonthEnd },
+          },
+        },
+        { $group: { _id: null, total: { $sum: "$amount" } } },
+      ]),
+      Bill.countDocuments({
+        ...revenueFilter,
+        billingDate: { $gte: thisMonthStart, $lte: thisMonthEnd },
+      }),
+      Bill.countDocuments({
+        ...revenueFilter,
+        billingDate: { $gte: prevMonthStart, $lte: prevMonthEnd },
+      }),
+    ]);
+
+  const overallTotal = overallRes.length > 0 ? overallRes[0].total : 0;
+  const thisMonthTotal = thisMonthRes.length > 0 ? thisMonthRes[0].total : 0;
+  const prevMonthTotal = prevMonthRes.length > 0 ? prevMonthRes[0].total : 0;
+
+  let growthPercentage = 0;
+  if (prevMonthTotal > 0) {
+    growthPercentage =
+      ((thisMonthTotal - prevMonthTotal) / prevMonthTotal) * 100;
+  }
+
+  const revenue = {
+    overall: {
+      total: overallTotal,
+      formatted: `₹${overallTotal.toLocaleString("en-IN")}`,
+    },
+    thisMonth: {
+      total: thisMonthTotal,
+      formatted: `₹${thisMonthTotal.toLocaleString("en-IN")}`,
+      count: thisMonthCount,
+      month: now.toLocaleString("default", { month: "long" }),
+    },
+    previousMonth: {
+      total: prevMonthTotal,
+      formatted: `₹${prevMonthTotal.toLocaleString("en-IN")}`,
+      count: prevMonthCount,
+      month: new Date(now.getFullYear(), now.getMonth() - 1).toLocaleString(
+        "default",
+        { month: "long" },
+      ),
+    },
+    growth: {
+      percentage: growthPercentage.toFixed(2),
+      isPositive: growthPercentage >= 0,
+      label: growthPercentage >= 0 ? "↑ Growth" : "↓ Decline",
+    },
+  };
+
+  return { total, draft, pending_approval, approved, correction, revenue };
 };
 
 const getBillById = async (id, user) => {
@@ -870,6 +991,41 @@ const approveBill = async (id, userId, billNumber, remark) => {
   return bill.populate("client createdBy approvedBy correctionBy");
 };
 
+
+const markAsPaid = async (id, userId) => {
+  const bill = await Bill.findById(id);
+
+  if (!bill) {
+    throw new Error("Bill not found");
+  }
+
+  if (bill.isPaid) {
+    throw new Error("This invoice is already marked as paid");
+  }
+
+  if (bill.status !== "draft") {
+    throw new Error("Only proforma (draft) invoices can be marked as paid");
+  }
+
+
+  if (isProformaBillNumber(bill.billNumber) || !bill.billNumber) {
+    const company = await companyService.getDefaultCompany();
+    bill.billNumber = await generateTaxInvoiceNumber(
+      company?.invoiceStartNumber,
+    );
+  }
+
+  bill.isProforma = true;
+  bill.isPaid = true;
+  bill.paidAt = new Date();
+  bill.status = "approved";
+  bill.approvedBy = userId;
+  bill.approvedAt = new Date();
+
+  await bill.save();
+  return bill.populate("client createdBy approvedBy correctionBy");
+};
+
 const sendForCorrection = async (id, userId, reason) => {
   const bill = await Bill.findById(id);
   if (!bill) {
@@ -973,6 +1129,7 @@ module.exports = {
   deleteBill,
   submitBill,
   approveBill,
+  markAsPaid,
   sendForCorrection,
   sendBillEmailToClient,
   generateShareLink,

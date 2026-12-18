@@ -33,6 +33,11 @@ router.post(
   billController.approveBill,
 );
 router.post(
+  "/:id/mark-paid",
+  authorize(ROLES.SUPERADMIN),
+  billController.markAsPaid,
+);
+router.post(
   "/:id/send-for-correction",
   authorize(ROLES.ACCOUNTANT),
   billController.sendForCorrection,

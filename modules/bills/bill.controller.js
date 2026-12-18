@@ -103,6 +103,15 @@ const approveBill = async (req, res) => {
   }
 };
 
+const markAsPaid = async (req, res) => {
+  try {
+    const bill = await billService.markAsPaid(req.params.id, req.user.id);
+    return successResponse(res, bill, "Invoice marked as paid successfully");
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
+};
+
 const sendForCorrection = async (req, res) => {
   try {
     const bill = await billService.sendForCorrection(
@@ -390,6 +399,7 @@ module.exports = {
   deleteBill,
   submitBill,
   approveBill,
+  markAsPaid,
   sendForCorrection,
   sendBillEmailToClient,
   stopRenewalAlerts,

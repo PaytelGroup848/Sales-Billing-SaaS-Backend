@@ -2,6 +2,7 @@ const clientService = require("./client.service");
 const { successResponse, errorResponse } = require("../../utils/apiResponse");
 const clientModel = require("./client.model");
 const Bill = require("../bills/bill.model");
+const User = require("../users/user.model");
 const { ROLES } = require("../../constants/roles");
 
 const createClient = async (req, res) => {
@@ -102,6 +103,11 @@ const getClientsWithoutBills = async (req, res) => {
         ? ((clientsWithoutBills.length / totalClients) * 100).toFixed(2)
         : "0.00";
 
+    // Team members count for the tenant (used by the dashboard).
+    const teamMembers = await User.countDocuments(
+      isMaster ? {} : { tenantId },
+    );
+
     return res.json({
       success: true,
       data: {
@@ -111,6 +117,7 @@ const getClientsWithoutBills = async (req, res) => {
           clientsWithBills,
           clientsWithoutBills: clientsWithoutBills.length,
           percentageWithoutBills,
+          teamMembers,
         },
       },
     });
