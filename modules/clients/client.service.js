@@ -3,6 +3,122 @@ const Client = require("./client.model");
 const User = require("../users/user.model");
 const Bill = require("../bills/bill.model");
 const { ROLES } = require("../../constants/roles");
+const { pickValue } = require("../../utils/bulkUpload");
+
+/* Column order used for the downloadable Excel/CSV template + header matching */
+const CLIENT_BULK_HEADERS = [
+  "Party Name",
+  "Company Name",
+  "Party Type",
+  "Phone",
+  "Email",
+  "GST Number",
+  "Address",
+  "Country",
+  "State",
+  "State Code",
+  "Sales Representative Name",
+  "Opening Balance",
+  "Opening Balance Type",
+];
+
+const CLIENT_BULK_SAMPLE = [
+  {
+    "Party Name": "John Doe",
+    "Company Name": "Acme Pvt Ltd",
+    "Party Type": "Customer",
+    Phone: "9876543210",
+    Email: "john@acme.com",
+    "GST Number": "07ABCDE1234F1Z5",
+    Address: "New Delhi",
+    Country: "India",
+    State: "Delhi",
+    "State Code": "07",
+    "Sales Representative Name": "Rahul Sharma",
+    "Opening Balance": 0,
+    "Opening Balance Type": "To Collect",
+  },
+];
+
+const toNumber = (value) => {
+  const num = Number(String(value ?? "").replace(/,/g, "").trim());
+  return Number.isFinite(num) ? num : 0;
+};
+
+const normalizeClientRow = (row) => {
+  const partyType =
+    String(pickValue(row, ["Party Type", "partyType"]) || "")
+      .trim()
+      .toLowerCase() === "supplier"
+      ? "Supplier"
+      : "Customer";
+
+  const balanceType =
+    String(
+      pickValue(row, ["Opening Balance Type", "openingBalanceType", "Balance Type"]) ||
+        "",
+    )
+      .trim()
+      .toLowerCase() === "to collect"
+      ? "To Collect"
+      : "To Pay";
+
+  return {
+    representativeName: String(
+      pickValue(row, ["Party Name", "representativeName", "Name"]) || "",
+    ).trim(),
+    companyName: String(
+      pickValue(row, ["Company Name", "companyName", "Company"]) || "",
+    ).trim(),
+    partyType,
+    phone: String(pickValue(row, ["Phone", "phone", "Phone Number"]) || "").trim(),
+    email: String(pickValue(row, ["Email", "email"]) || "").trim(),
+    gstNumber: String(
+      pickValue(row, ["GST Number", "gstNumber", "GST"]) || "",
+    ).trim(),
+    address: String(pickValue(row, ["Address", "address"]) || "").trim(),
+    country: String(pickValue(row, ["Country", "country"]) || "").trim(),
+    state: String(pickValue(row, ["State", "state"]) || "").trim(),
+    stateCode: String(pickValue(row, ["State Code", "stateCode"]) || "").trim(),
+    salesRepName: String(
+      pickValue(row, [
+        "Sales Representative Name",
+        "Sales Rep",
+        "salesRepName",
+      ]) || "",
+    ).trim(),
+    openingBalance: toNumber(pickValue(row, ["Opening Balance", "openingBalance"])),
+    openingBalanceType: balanceType,
+  };
+};
+
+/* Bulk create parties from parsed spreadsheet rows. Collects per-row errors. */
+const bulkCreateClients = async (rows, user) => {
+  const created = [];
+  const errors = [];
+
+  for (let index = 0; index < rows.length; index += 1) {
+    const rowNumber = index + 2; /* header is row 1 */
+    try {
+      const data = normalizeClientRow(rows[index]);
+      if (!data.representativeName) {
+        errors.push({ row: rowNumber, message: "Party Name is required" });
+        continue;
+      }
+      const client = await createClient(data, user);
+      created.push(client);
+    } catch (error) {
+      errors.push({ row: rowNumber, message: error.message });
+    }
+  }
+
+  return {
+    total: rows.length,
+    createdCount: created.length,
+    skippedCount: errors.length,
+    errors,
+  };
+};
 
 const createClient = async (clientData, user) => {
   const duplicates = await findDuplicateFields(clientData, null, user);
@@ -306,4 +422,7 @@ module.exports = {
   deleteClient,
   findDuplicateFields,
   DUPLICATE_FIELDS,
+  bulkCreateClients,
+  CLIENT_BULK_HEADERS,
+  CLIENT_BULK_SAMPLE,
 };

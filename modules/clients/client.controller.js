@@ -4,6 +4,11 @@ const clientModel = require("./client.model");
 const Bill = require("../bills/bill.model");
 const User = require("../users/user.model");
 const { ROLES } = require("../../constants/roles");
+const {
+  parseSpreadsheet,
+  buildTemplateWorkbook,
+  sendWorkbook,
+} = require("../../utils/bulkUpload");
 
 const createClient = async (req, res) => {
   try {
@@ -183,6 +188,38 @@ const getClientBillStatus = async (req, res) => {
   }
 };
 
+const bulkUploadClients = async (req, res) => {
+  try {
+    if (!req.file) {
+      return errorResponse(res, "Please upload an Excel or CSV file");
+    }
+    const rows = parseSpreadsheet(req.file.buffer);
+    if (!rows.length) {
+      return errorResponse(res, "No rows found in the uploaded file");
+    }
+    const result = await clientService.bulkCreateClients(rows, req.user);
+    const message = `${result.createdCount} party(s) uploaded${
+      result.skippedCount ? `, ${result.skippedCount} skipped` : ""
+    }`;
+    return successResponse(res, result, message, 201);
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
+};
+
+const downloadClientTemplate = async (req, res) => {
+  try {
+    const workbook = buildTemplateWorkbook(
+      clientService.CLIENT_BULK_HEADERS,
+      clientService.CLIENT_BULK_SAMPLE,
+      "Parties",
+    );
+    return sendWorkbook(res, workbook, "Parties_Bulk_Upload_Template.xlsx");
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
+};
+
 module.exports = {
   createClient,
   getClients,
@@ -192,4 +229,6 @@ module.exports = {
   getClientsWithoutBills,
   getClientBillStatus,
   checkClientDuplicate,
+  bulkUploadClients,
+  downloadClientTemplate,
 };

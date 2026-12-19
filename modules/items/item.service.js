@@ -2,6 +2,58 @@ const Item = require("./item.model");
 const ItemField = require("./itemField.model");
 const ItemHistory = require("./itemHistory.model");
 const { ROLES } = require("../../constants/roles");
+const { pickValue } = require("../../utils/bulkUpload");
+
+/* Column order used for the downloadable Excel/CSV template + header matching */
+const ITEM_BULK_HEADERS = [
+  "Item Name",
+  "Quantity",
+  "Rate",
+  "HSN Code",
+  "Units",
+  "Godown",
+  "Tax Type",
+  "Tax Rate",
+  "Type Of Supply",
+];
+
+const ITEM_BULK_SAMPLE = [
+  {
+    "Item Name": "Sample Widget",
+    Quantity: 10,
+    Rate: 100,
+    "HSN Code": "8471",
+    Units: "Pcs",
+    Godown: "Main",
+    "Tax Type": "GST or VAT",
+    "Tax Rate": 18,
+    "Type Of Supply": "Goods",
+  },
+];
+
+const SUPPLY_TYPES = ["Goods", "Services", "Capital Goods"];
+
+const normalizeItemRow = (row) => {
+  const typeOfSupply = String(
+    pickValue(row, ["Type Of Supply", "typeOfSupply"]) || "Goods",
+  ).trim();
+
+  return {
+    itemName: String(pickValue(row, ["Item Name", "itemName", "Name"]) || "").trim(),
+    quantity: pickValue(row, ["Quantity", "quantity", "Qty"]),
+    rate: pickValue(row, ["Rate", "rate"]),
+    hsnCode: String(pickValue(row, ["HSN Code", "hsnCode", "HSN"]) || "").trim(),
+    units: String(pickValue(row, ["Units", "units", "Unit"]) || "").trim(),
+    godown: String(pickValue(row, ["Godown", "godown"]) || "").trim(),
+    taxType:
+      String(pickValue(row, ["Tax Type", "taxType"]) || "GST").trim().toUpperCase() ===
+      "VAT"
+        ? "VAT"
+        : "GST",
+    taxRate: pickValue(row, ["Tax Rate", "taxRate"]),
+    typeOfSupply: SUPPLY_TYPES.includes(typeOfSupply) ? typeOfSupply : "Goods",
+  };
+};
 
 const FIELD_LABELS = {
   itemName: "Item Name",
@@ -217,6 +269,34 @@ const updateItem = async (id, data, user) => {
   return item;
 };
 
+/* Bulk create items from parsed spreadsheet rows. Collects per-row errors. */
+const bulkCreateItems = async (rows, user) => {
+  const created = [];
+  const errors = [];
+
+  for (let index = 0; index < rows.length; index += 1) {
+    const rowNumber = index + 2; /* header is row 1 */
+    try {
+      const data = normalizeItemRow(rows[index]);
+      if (!data.itemName) {
+        errors.push({ row: rowNumber, message: "Item Name is required" });
+        continue;
+      }
+      const item = await createItem(data, user);
+      created.push(item);
+    } catch (error) {
+      errors.push({ row: rowNumber, message: error.message });
+    }
+  }
+
+  return {
+    total: rows.length,
+    createdCount: created.length,
+    skippedCount: errors.length,
+    errors,
+  };
+};
+
 const deleteItem = async (id) => {
   const item = await Item.findById(id);
   if (!item) {
@@ -332,4 +412,7 @@ module.exports = {
   createItemField,
   updateItemField,
   deleteItemField,
+  bulkCreateItems,
+  ITEM_BULK_HEADERS,
+  ITEM_BULK_SAMPLE,
 };

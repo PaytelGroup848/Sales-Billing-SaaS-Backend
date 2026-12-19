@@ -1,5 +1,10 @@
 const itemService = require("./item.service");
 const { successResponse, errorResponse } = require("../../utils/apiResponse");
+const {
+  parseSpreadsheet,
+  buildTemplateWorkbook,
+  sendWorkbook,
+} = require("../../utils/bulkUpload");
 
 const getItems = async (req, res) => {
   try {
@@ -100,6 +105,38 @@ const deleteItemField = async (req, res) => {
   }
 };
 
+const bulkUploadItems = async (req, res) => {
+  try {
+    if (!req.file) {
+      return errorResponse(res, "Please upload an Excel or CSV file");
+    }
+    const rows = parseSpreadsheet(req.file.buffer);
+    if (!rows.length) {
+      return errorResponse(res, "No rows found in the uploaded file");
+    }
+    const result = await itemService.bulkCreateItems(rows, req.user);
+    const message = `${result.createdCount} item(s) uploaded${
+      result.skippedCount ? `, ${result.skippedCount} skipped` : ""
+    }`;
+    return successResponse(res, result, message, 201);
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
+};
+
+const downloadItemTemplate = async (req, res) => {
+  try {
+    const workbook = buildTemplateWorkbook(
+      itemService.ITEM_BULK_HEADERS,
+      itemService.ITEM_BULK_SAMPLE,
+      "Items",
+    );
+    return sendWorkbook(res, workbook, "Items_Bulk_Upload_Template.xlsx");
+  } catch (error) {
+    return errorResponse(res, error.message);
+  }
+};
+
 module.exports = {
   getItems,
   getItemById,
@@ -111,4 +148,6 @@ module.exports = {
   createItemField,
   updateItemField,
   deleteItemField,
+  bulkUploadItems,
+  downloadItemTemplate,
 };

@@ -4,10 +4,24 @@ const clientController = require("./client.controller");
 const { auth } = require("../../middleware/auth.middleware");
 const { authorize } = require("../../middleware/role.middleware");
 const { ROLES } = require("../../constants/roles");
+const { uploadSpreadsheet } = require("../../utils/bulkUpload");
 
 router.use(auth);
 
 router.get("/without-bills", clientController.getClientsWithoutBills);
+
+/* Bulk upload + template — `/:id` se pehle hona zaruri hai */
+router.get(
+  "/bulk-template",
+  authorize(ROLES.SUPERADMIN, ROLES.SALES),
+  clientController.downloadClientTemplate,
+);
+router.post(
+  "/bulk-upload",
+  authorize(ROLES.SUPERADMIN, ROLES.SALES),
+  uploadSpreadsheet.single("file"),
+  clientController.bulkUploadClients,
+);
 
 /* Phone / Email / GST duplicate check - `/:id` se pehle hona zaruri hai */
 router.get("/check-duplicate", clientController.checkClientDuplicate);
