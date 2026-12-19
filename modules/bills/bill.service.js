@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Bill = require("./bill.model");
 const Client = require("../clients/client.model");
 const User = require("../users/user.model");
@@ -632,9 +633,26 @@ const getBillStats = async (user) => {
       Bill.countDocuments({ ...roleFilter, status: "correction" }),
     ]);
 
+  // Aggregation ($match) does NOT auto-cast strings to ObjectId like
+  // countDocuments/find do, so tenantId/createdBy must be cast manually here or
+  // every revenue aggregate silently returns 0.
+  const aggregateRoleFilter = {};
+  if (user.role !== ROLES.MASTER_ADMIN) {
+    aggregateRoleFilter.tenantId = new mongoose.Types.ObjectId(
+      user.tenantId || user.id,
+    );
+  }
+  if (user.role === ROLES.SALES) {
+    aggregateRoleFilter.createdBy = new mongoose.Types.ObjectId(user.id);
+  } else if (user.role === ROLES.ACCOUNTANT) {
+    aggregateRoleFilter.status = {
+      $in: ["pending_approval", "approved", "correction"],
+    };
+  }
+
   // Revenue stats (approved bills only) so the dashboard can fetch everything
   // from a single /bills/stats call.
-  const revenueFilter = { ...roleFilter, status: "approved" };
+  const revenueFilter = { ...aggregateRoleFilter, status: "approved" };
 
   const now = new Date();
   const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
